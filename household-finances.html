@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Household Finances</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap">
+<style>
+:root{--bg:#eef2f4;--surface:#fff;--ink:#14232e;--mute:#5d6f7b;--line:#d5dee3;--accent:#0f6b6b;--up:#b4432f;--down:#1f7a4d;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1a21;--surface:#17252e;--ink:#e8eff2;--mute:#92a5b0;--line:#2a3b46;--accent:#4fc1b8;--up:#ef8a72;--down:#6fd39b;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f1a21;--surface:#17252e;--ink:#e8eff2;--mute:#92a5b0;--line:#2a3b46;--accent:#4fc1b8;--up:#ef8a72;--down:#6fd39b;color-scheme:dark}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Bricolage Grotesque",system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1080px;margin:0 auto;padding:20px 16px 48px}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:end;justify-content:space-between;margin-bottom:16px}
+h1{font-size:clamp(26px,5vw,38px);line-height:1.05;margin:0;font-weight:800;letter-spacing:-.02em}
+h2{font-size:17px;margin:0 0 12px;font-weight:600}
+.sub{color:var(--mute);margin:4px 0 0}
+.tools{display:flex;gap:8px;flex-wrap:wrap}
+.seg{display:flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;background:var(--surface)}
+.seg button{border:0;background:none;color:var(--ink);padding:8px 14px;font:inherit;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--accent);color:#fff}
+.btn{border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:8px 14px;border-radius:999px;font:inherit;cursor:pointer}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.banner{background:var(--surface);border-left:4px solid var(--accent);padding:10px 14px;border-radius:6px;margin-bottom:16px;color:var(--mute);font-size:14px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:16px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px}
+.kpi b{display:block;font-size:26px;font-weight:800;letter-spacing:-.02em}
+.kpi span{color:var(--mute);font-size:13px}
+.grid{display:grid;grid-template-columns:1.25fr 1fr;gap:12px;margin-bottom:12px}
+@media(max-width:800px){.grid{grid-template-columns:1fr}}
+.pie{display:flex;gap:16px;flex-wrap:wrap;align-items:center}
+.donut{width:min(260px,100%);flex:none;margin:0 auto}
+.legend{flex:1;min-width:220px;list-style:none;margin:0;padding:0}
+.legend li{display:grid;grid-template-columns:12px 1fr auto auto;gap:8px;align-items:center;padding:5px 0;border-bottom:1px solid var(--line);font-size:14px;cursor:default}
+.legend li:last-child{border:0}
+.dot{width:12px;height:12px;border-radius:3px}
+.d{font-size:12px;min-width:44px;text-align:right}
+.up{color:var(--up)}.down{color:var(--down)}
+.insight{margin-top:12px;padding:10px 12px;background:var(--bg);border-radius:8px;font-size:14px}
+.row{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}
+.row:last-child{border:0}.row small{color:var(--mute)}
+.bar{height:10px;border-radius:6px;background:var(--line);overflow:hidden;display:flex;margin:8px 0}
+.bar i{display:block;height:100%}
+.grp{font-weight:600;margin:12px 0 2px;display:flex;justify-content:space-between}
+.grp:first-of-type{margin-top:0}
+.note{color:var(--mute);font-size:13px;margin-top:10px}
+.lnk{padding:2px 10px;font-size:13px}
+select{font:inherit;font-size:13px;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:4px;max-width:160px}
+@media (prefers-reduced-motion:no-preference){.donut path{transition:opacity .15s}}
+</style>
+</head>
+<body>
+<main>
+<header>
+ <div><h1>Household finances</h1><p class="sub" id="sub"></p></div>
+ <div class="tools">
+  <div class="seg" id="who" role="group" aria-label="Whose accounts"></div>
+  <button class="btn" id="imp">Import CSV or JSON</button>
+  <button class="btn" id="reset" hidden>Use sample data</button>
+  <input type="file" id="file" accept=".csv,.json" hidden>
+ </div>
+</header>
+<div class="banner" id="banner">You’re looking at sample data. Import a CSV export from your bank or card to see your real spending. It stays in your browser.</div>
+<section class="kpis" id="kpis"></section>
+<section class="grid">
+ <div class="card"><h2 id="pt">Spending by category</h2><div class="pie"><svg class="donut" id="donut" viewBox="0 0 200 200" role="img" aria-label="Spending by category"></svg><ul class="legend" id="legend"></ul></div><div class="insight" id="insight"></div></div>
+ <div class="card"><h2>Top merchants</h2><div id="merch"></div></div>
+</section>
+<section class="card" id="fixsec" hidden style="margin-bottom:12px"><h2>Clean up categories</h2><p class="note" id="fixsum" style="margin:-6px 0 8px"></p><div id="fixlist" style="max-height:340px;overflow-y:auto"></div></section>
+<section class="grid">
+ <div class="card"><h2>Budgets</h2><p class="note" id="budsum" style="margin:-6px 0 12px"></p><div id="bud"></div></div>
+ <div class="card"><h2>Recurring bills</h2><p class="note" id="recsum" style="margin:-6px 0 12px"></p><div id="rec"></div></div>
+</section>
+<section class="grid">
+ <div class="card"><h2>Accounts</h2><div id="accts"></div></div>
+ <div class="card"><h2>Investments and mortgage</h2><div id="inv"></div></div>
+</section>
+</main>
+<script>
+const P={Me:'You',Husband:'Husband'};
+const COLORS=['#0f6b6b','#e0a030','#c4543a','#4a6fa5','#7a9e4e','#8e5ea2','#d07a9c','#6b7c85','#2f9e8f','#b88a5a'];
+const fmt=n=>n.toLocaleString('en-US',{style:'currency',currency:'USD',maximumFractionDigits:0});
+let INC=null;
+let RULES={};try{RULES=JSON.parse(localStorage.getItem('rules')||'{}')}catch(e){}
+const norm=s=>s.toLowerCase().replace(/^(tst|sq|sp|dd|uep|paypal|pp)\s*\*\s*/,'').replace(/[#*].*$/,'').replace(/\d+/g,'').replace(/[\s\-]+$/,'').replace(/\s+/g,' ').trim();
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const KW=[['Groceries',/grocer|safeway|trader joe|whole foods|costco|kroger|aldi|sprouts|instacart|market/],['Dining',/restaurant|cafe|coffee|starbucks|chipotle|doordash|grubhub|pizza|sushi|grill|mcdonald|taco|bakery|uber eats|bar$/],['Transport',/uber|lyft|shell|chevron|exxon|gas|parking|metro|transit|fuel|toll/],['Utilities',/electric|power|water|internet|comcast|xfinity|verizon|t-mobile|at&t|pg&e|utilit/],['Subscriptions',/netflix|spotify|hulu|disney|icloud|apple\.com|youtube|subscription|adobe/],['Shopping',/amazon|amzn|target|walmart|best buy|home depot|ikea|etsy|nike/],['Travel',/airline|delta|united air|southwest|airbnb|hotel|marriott|hilton|expedia/],['Health',/pharmacy|cvs|walgreens|dental|clinic|medical|doctor|health|gym|fitness/],['Entertainment',/amc|theat|cinema|concert|ticketmaster|steam|bowling/],['Housing',/mortgage|rent|hoa|rocket/]];
+const KW0=[['Household',/payrange/],['Credits',/paze credit|fee refund|statement credit/],['Insurance',/allstate|geico|state farm|progressive|insurance/],['Transport',/supercharger|chargepoint|clipper|parkmobile|spothero|^tesla$|lyft|^uber$|uber trip/],['Subscriptions',/spotify/],['Groceries',/wholefds|whole foods|99 ranch|supermarket|sprouts|safeway|trader joe|costco/],['Dining',/\bpho\b|\btea\b|heytea|sushi|radish|izakaya|kitchen|bbq|noodle|parfait|hungrypanda|doordash|in-n-out|\bwok\b|caribbean|starbucks|dashmart|chicken|coffee|cafe/],['Shopping',/walmart|nordstrom|vivaia|amzn|amazon/],['Entertainment',/nintendo|\bamc\b/],['Travel',/nomadesim|airalo/],['Housing',/pacific pure|maint/]];
+const guess=k=>{const m=KW0.concat(KW).find(x=>x[1].test(k));return m&&m[0]};
+let ACCTS=[
+ {n:'Joint checking',t:'Cash',o:'Both',b:8420},{n:'Joint savings',t:'Cash',o:'Both',b:31500},
+ {n:'Her checking',t:'Cash',o:'Me',b:3150},{n:'His checking',t:'Cash',o:'Husband',b:2780},
+ {n:'Her 401(k)',t:'Investments',o:'Me',b:148200,mix:{Stocks:.8,Bonds:.17,Cash:.03}},
+ {n:'His 401(k)',t:'Investments',o:'Husband',b:171900,mix:{Stocks:.75,Bonds:.2,Cash:.05}},
+ {n:'Joint brokerage',t:'Investments',o:'Both',b:62400,mix:{Stocks:.9,Bonds:.05,Cash:.05}},
+ {n:'Home (estimated value)',t:'Property',o:'Both',b:640000},
+ {n:'Rewards Visa',t:'Credit cards',o:'Me',b:-2140},{n:'Cashback Mastercard',t:'Credit cards',o:'Husband',b:-1360},
+ {n:'Mortgage',t:'Loans',o:'Both',b:-412000,orig:480000,rate:6.1,pay:2910}];
+let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+function sample(){
+ const C={Housing:[['Mortgage payment',2910,2910,1]],Groceries:[['Trader Joe’s',45,130,5],['Whole Foods',60,170,4],['Costco',140,320,2]],
+ Dining:[['Chipotle',14,30,3],['Local Thai Kitchen',40,95,3],['Blue Bottle',5,12,6],['Sushi Nori',70,160,2]],
+ Transport:[['Shell',38,70,4],['Uber',12,38,4],['Metro card',30,30,1]],Utilities:[['City Power & Gas',95,170,1],['Fiber Internet',70,70,1],['Mobile plan',120,120,1]],
+ Shopping:[['Amazon',15,140,6],['Target',25,110,3],['REI',60,230,1]],Travel:[['Delta Air Lines',220,640,1],['Airbnb',280,520,1]],
+ Health:[['CVS Pharmacy',12,60,2],['Dr. visit copay',40,40,2],['Gym membership',55,55,1]],
+ Entertainment:[['AMC Theatres',24,48,2],['Concert tickets',90,220,1]],Subscriptions:[['Netflix',16,16,1],['Spotify',12,12,1],['iCloud',10,10,1]]};
+ const out=[],now=new Date();
+ for(let m=1;m<=2;m++){const d0=new Date(now.getFullYear(),now.getMonth()-m,1),days=new Date(now.getFullYear(),now.getMonth()-m+1,0).getDate();
+  for(const [cat,items] of Object.entries(C))for(const [mer,lo,hi,cnt] of items){
+   const k=(cat==='Dining'&&m===1)?cnt+2:(cat==='Travel'&&m===2?0:cnt);
+   for(let i=0;i<k;i++){const p=rnd()<.5?'Me':'Husband';
+    out.push({date:new Date(d0.getFullYear(),d0.getMonth(),1+Math.floor(rnd()*days)),desc:mer,amt:Math.round((lo+rnd()*(hi-lo))*100)/100,cat,acct:p==='Me'?'Rewards Visa':'Cashback Mastercard',who:cat==='Housing'?'Both':p});}}}
+ return out}
+let TX=sample(),who='All',custom=false;
+const BUD={Housing:2950,Groceries:850,Dining:350,Transport:250,Utilities:400,Shopping:350,Travel:500,Health:200,Entertainment:150,Subscriptions:50};
+const ym=d=>d.getFullYear()*12+d.getMonth();
+const nowM=ym(new Date());
+const sum=a=>a.reduce((s,x)=>s+x.amt,0);
+const by=(a,k)=>a.reduce((m,x)=>(m[x[k]]=(m[x[k]]||0)+x.amt,m),{});
+const vis=o=>who==='All'||o===who||o==='Both';
+function arc(a0,a1){const r=80,c=100,x=a=>c+r*Math.sin(a),y=a=>c-r*Math.cos(a),l=a1-a0>Math.PI?1:0;
+ return `M${x(a0)} ${y(a0)}A${r} ${r} 0 ${l} 1 ${x(a1)} ${y(a1)}`}
+function render(){
+ const el=id=>document.getElementById(id);
+ TX.forEach(t=>{if(t.unc){const k=norm(t.desc);t.cat=RULES[k]||guess(k)||'Uncategorized'}});
+ const fx=el('fixsec'),us=TX.filter(t=>t.unc);fx.hidden=!us.length;
+ if(us.length){
+  const gm={};us.forEach(t=>{const k=norm(t.desc),o=gm[k]||(gm[k]={d:t.desc,k,n:0,s:0,c:t.cat});o.n++;o.s+=t.amt});
+  const rows=Object.values(gm).sort((a,b)=>(a.c==='Uncategorized'?0:1)-(b.c==='Uncategorized'?0:1)||b.s-a.s);
+  const left=us.filter(t=>t.cat==='Uncategorized'),opts=[...new Set([...Object.keys(BUD),...TX.map(t=>t.cat)])].filter(c=>c!=='Uncategorized').sort();
+  el('fixsum').textContent=left.length?`${left.length} transactions (${fmt(sum(left))}) still need a category. Pick one per merchant and it applies to every matching charge, now and on future imports. Keyword guesses are marked.`:'Everything is categorized. Review the guesses below if you like.';
+  el('fixlist').innerHTML=rows.map((r,i)=>`<div class="row"><span>${esc(r.d)} <small>${r.n}× · ${fmt(r.s)}${RULES[r.k]?' · your rule':r.c!=='Uncategorized'?' · guessed':''}</small></span><select data-i="${i}" aria-label="Category for ${esc(r.d)}"><option value="">${r.c==='Uncategorized'?'Choose…':r.c}</option>${opts.filter(o=>o!==r.c).map(o=>`<option>${o}</option>`).join('')}<option value="__new">New category…</option></select></div>`).join('');
+  document.querySelectorAll('#fixlist select').forEach(s=>s.onchange=()=>{let v=s.value;if(!v)return;if(v==='__new'){v=(prompt('New category name')||'').trim();if(!v)return}RULES[rows[+s.dataset.i].k]=v;try{localStorage.setItem('rules',JSON.stringify(RULES))}catch(e){}render()});
+ }
+ const tx=TX.filter(t=>vis(t.who)||custom&&who==='All');
+ const last=tx.filter(t=>ym(t.date)===nowM-1),prev=tx.filter(t=>ym(t.date)===nowM-2);
+ const mname=new Date(new Date().getFullYear(),new Date().getMonth()-1,1).toLocaleString('en-US',{month:'long'});
+ const pname=new Date(new Date().getFullYear(),new Date().getMonth()-2,1).toLocaleString('en-US',{month:'long'});
+ el('sub').textContent=`${mname} at a glance`;
+ el('pt').textContent=`${mname} spending by category`;
+ const A=ACCTS.filter(a=>vis(a.o)),tot=t=>A.filter(a=>a.t===t).reduce((s,a)=>s+a.b,0);
+ const nw=A.reduce((s,a)=>s+a.b,0),ls=sum(last),ps=sum(prev),chg=ps?(ls-ps)/ps*100:0;
+ const inc=INC?(who==='All'?INC.Me+INC.Husband:INC[who]):who==='All'?14200:who==='Me'?7600:6600;
+ el('kpis').innerHTML=[
+  [fmt(nw),'Net worth'],
+  [fmt(ls),`Spent in ${mname}<br><span class="${chg>0?'up':'down'}">${chg>0?'▲':'▼'} ${Math.abs(chg).toFixed(0)}% vs ${pname}</span>`],
+  [fmt(tot('Cash')),'Cash on hand'],
+  [Math.round(Math.max(0,(inc-ls)/inc*100))+'%',`Saved in ${mname}<br><span>of ${fmt(inc)} income (estimate)</span>`]
+ ].map(k=>`<div class="card kpi"><b>${k[0]}</b><span>${k[1]}</span></div>`).join('');
+ // donut
+ const cats=Object.entries(by(last,'cat')).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]),pc=by(prev,'cat');
+ let a0=0,paths='';
+ cats.forEach(([c,v],i)=>{const a1=a0+v/ls*2*Math.PI;paths+=`<path d="${arc(a0,Math.min(a1,a0+6.2831))}" stroke="${COLORS[i%10]}" stroke-width="30" fill="none" data-i="${i}"><title>${c}: ${fmt(v)}</title></path>`;a0=a1});
+ el('donut').innerHTML=paths+`<text x="100" y="98" text-anchor="middle" font-size="22" font-weight="800" fill="currentColor" id="dc">${fmt(ls)}</text><text x="100" y="116" text-anchor="middle" font-size="11" fill="var(--mute)" id="dl">total spend</text>`;
+ el('legend').innerHTML=cats.map(([c,v],i)=>{const d=pc[c]?(v-pc[c])/pc[c]*100:null;
+  return `<li data-i="${i}"><span class="dot" style="background:${COLORS[i%10]}"></span><span>${c}</span><span>${fmt(v)}</span><span class="d ${d>0?'up':'down'}">${d===null?'new':(d>0?'+':'')+d.toFixed(0)+'%'}</span></li>`}).join('');
+ const hl=i=>{document.querySelectorAll('#donut path').forEach(p=>p.style.opacity=i==null||p.dataset.i==i?1:.25);
+  el('dc').textContent=i==null?fmt(ls):fmt(cats[i][1]);el('dl').textContent=i==null?'total spend':cats[i][0]+' · '+(cats[i][1]/ls*100).toFixed(0)+'%'};
+ document.querySelectorAll('#legend li,#donut path').forEach(n=>{n.onmouseenter=()=>hl(+n.dataset.i);n.onmouseleave=()=>hl(null)});
+ // insight
+ const gr=cats.map(([c,v])=>[c,v-(pc[c]||0),pc[c]]).filter(x=>x[2]).sort((a,b)=>b[1]-a[1])[0];
+ const disc=cats.filter(([c])=>!['Housing','Utilities'].includes(c)).reduce((s,x)=>s+x[1],0);
+ el('insight').innerHTML=`<b>Worth a look:</b> ${gr&&gr[1]>0?`${gr[0]} rose ${fmt(gr[1])} from ${pname}. `:''}${fmt(disc)} (${(disc/ls*100).toFixed(0)}%) of the month went to flexible spending, not housing or utilities.`;
+ // merchants
+ const mm=Object.entries(by(last,'desc')).sort((a,b)=>b[1]-a[1]).slice(0,7);
+ const cnt=last.reduce((m,x)=>(m[x.desc]=(m[x.desc]||0)+1,m),{});
+ el('merch').innerHTML=mm.map(([m,v])=>`<div class="row"><span>${m} <small>${cnt[m]} charge${cnt[m]>1?'s':''}</small></span><b>${fmt(v)}</b></div>`).join('')
+  +`<p class="note">Biggest single charge: ${(l=>l.desc+' '+fmt(l.amt))(last.reduce((a,b)=>b.amt>a.amt?b:a,last[0]))}</p>`;
+ // accounts
+ const groups=['Cash','Investments','Property','Credit cards','Loans'];
+ el('accts').innerHTML=groups.map(g=>{const rows=A.filter(a=>a.t===g);return rows.length?`<div class="grp"><span>${g}</span><span>${fmt(tot(g))}</span></div>`+rows.map(a=>`<div class="row"><span>${a.n} <small>${a.o==='Both'?'Joint':P[a.o]}</small></span><span>${fmt(a.b)}</span></div>`).join(''):''}).join('');
+ // investments + mortgage
+ const inv=A.filter(a=>a.t==='Investments'),it=inv.reduce((s,a)=>s+a.b,0),mx={};
+ inv.forEach(a=>Object.entries(a.mix||{Other:1}).forEach(([k,v])=>mx[k]=(mx[k]||0)+a.b*v));
+ const mc={Stocks:COLORS[0],Bonds:COLORS[1],Cash:COLORS[3],Other:COLORS[7]};
+ let h=it?`<div class="grp"><span>Portfolio mix</span><span>${fmt(it)}</span></div><div class="bar">${Object.entries(mx).map(([k,v])=>`<i style="width:${v/it*100}%;background:${mc[k]}"></i>`).join('')}</div>`+Object.entries(mx).map(([k,v])=>`<div class="row"><span><span class="dot" style="display:inline-block;background:${mc[k]};margin-right:6px"></span>${k}</span><span>${(v/it*100).toFixed(0)}%</span></div>`).join(''):'';
+ const mg=A.find(a=>a.t==='Loans'&&/mortgage/i.test(a.n));
+ if(mg){const paid=(mg.orig+mg.b)/mg.orig*100,eq=tot('Property')+mg.b;
+  h+=`<div class="grp" style="margin-top:18px"><span>Mortgage</span><span>${fmt(-mg.b)} left</span></div><div class="bar"><i style="width:${paid}%;background:var(--accent)"></i></div>
+  <div class="row"><span>Paid off</span><span>${paid.toFixed(0)}% of ${fmt(mg.orig)}</span></div><div class="row"><span>Rate and payment</span><span>${mg.rate}% · ${fmt(mg.pay)}/mo</span></div><div class="row"><span>Home equity</span><span>${fmt(eq)}</span></div>`}
+ el('inv').innerHTML=h||'<p class="note">No investment accounts for this view.</p>';
+ // budgets (household amounts; a single person’s view shows half)
+ const sh=who==='All'?1:.5;let over=0,tb=0;
+ el('bud').innerHTML=cats.map(([c,v])=>{const b=BUD[c]!=null?BUD[c]*sh:null;const r=b?v/b:0;if(b){tb+=b;if(r>1)over++}
+  const col=!b?'var(--mute)':r>1?'var(--up)':r>.85?'#e0a030':'var(--down)';
+  return `<div style="margin-bottom:10px"><div class="row" style="border:0;padding:0"><span>${c}</span><button class="btn lnk" data-c="${c}">${b?fmt(v)+' of '+fmt(b):fmt(v)+' · set budget'}</button></div><div class="bar" style="margin:4px 0"><i style="width:${b?Math.min(100,r*100):0}%;background:${col}"></i></div></div>`}).join('');
+ el('budsum').textContent=`${fmt(ls)} spent of ${fmt(tb)} budgeted. ${over?over+' categor'+(over>1?'ies':'y')+' over budget.':'Nothing over budget.'} Tap an amount to change it.`;
+ document.querySelectorAll('#bud .lnk').forEach(b=>b.onclick=()=>{const v=prompt('Monthly budget for '+b.dataset.c+' (household total)',BUD[b.dataset.c]||'');if(v===null)return;const n=parseFloat(v.replace(/[$,]/g,''));if(!isNaN(n)){BUD[b.dataset.c]=n/(who==='All'?1:.5);render()}});
+ // recurring: charged once in each of the last two months
+ const grp=a=>a.reduce((m,x)=>((m[x.desc]=m[x.desc]||[]).push(x),m),{});
+ const g1=grp(last),g2=grp(prev),td=new Date();
+ const rec=Object.keys(g1).filter(k=>g1[k].length===1&&g2[k]&&g2[k].length===1).map(k=>{const x=g1[k][0],d=x.date.getDate();let nd=new Date(td.getFullYear(),td.getMonth(),d);if(nd<td)nd=new Date(td.getFullYear(),td.getMonth()+1,d);
+  return{n:k,a:x.amt,nd,vary:Math.abs(x.amt-g2[k][0].amt)/g2[k][0].amt>.05}}).sort((a,b)=>a.nd-b.nd);
+ const rt=rec.reduce((s,x)=>s+x.a,0);
+ el('recsum').textContent=rec.length?`${rec.length} bills, about ${fmt(rt)} a month (${(rt/ls*100).toFixed(0)}% of spending). Next due dates are estimated.`:'No repeating charges found yet. Import at least two months of transactions.';
+ el('rec').innerHTML=rec.map(x=>`<div class="row"><span>${x.n} <small>${x.nd.toLocaleDateString('en-US',{month:'short',day:'numeric'})}${x.vary?' · amount varies':''}</small></span><b>${fmt(x.a)}</b></div>`).join('');
+ el('who').innerHTML=['All','Me','Husband'].map(k=>`<button aria-pressed="${who===k}" data-k="${k}">${k==='All'?'Together':P[k]}</button>`).join('');
+ document.querySelectorAll('#who button').forEach(b=>b.onclick=()=>{who=b.dataset.k;render()});
+ el('banner').hidden=custom;el('reset').hidden=!custom;
+}
+// CSV import: columns date, description, amount, category, account, person (spending as positive amounts)
+function csv(t){const rows=[];let r=[],c='',q=false;for(let i=0;i<t.length;i++){const ch=t[i];
+ if(q){if(ch==='"'&&t[i+1]==='"'){c+='"';i++}else if(ch==='"')q=false;else c+=ch}
+ else if(ch==='"')q=true;else if(ch===','){r.push(c);c=''}else if(ch==='\n'||ch==='\r'){if(ch==='\r'&&t[i+1]==='\n')i++;r.push(c);c='';rows.push(r);r=[]}else c+=ch}
+ if(c||r.length){r.push(c);rows.push(r)}return rows.filter(x=>x.length>1)}
+document.getElementById('imp').onclick=()=>document.getElementById('file').click();
+document.getElementById('file').onchange=async e=>{
+ const f=e.target.files[0];if(!f)return;
+ if(/\.json$/i.test(f.name)){try{applyFeed(JSON.parse(await f.text()))}catch(x){alert('That JSON file doesn’t match the feed format.')}e.target.value='';return}
+ const rows=csv(await f.text()),h=rows[0].map(x=>x.trim().toLowerCase()),ix=n=>h.findIndex(x=>x.includes(n));
+ const [di,de,am,ca,ac,pe]=['date','desc','amount','categ','account','person'].map(ix);
+ const ti=ix('type'),amts=rows.slice(1).map(r=>parseFloat(String(r[am]).replace(/[$,]/g,''))).filter(x=>!isNaN(x)),negSpend=amts.filter(x=>x<0).length>amts.filter(x=>x>0).length;
+ if(di<0||am<0){alert('Couldn’t find “date” and “amount” columns. Add a header row with: date, description, amount, category (optional), account (optional), person (optional).');return}
+ const out=rows.slice(1).map(r=>{const a=parseFloat(String(r[am]).replace(/[$,]/g,''));const d=new Date(r[di]);
+  const p=pe>=0?(/hus|him|his/i.test(r[pe])?'Husband':/me|you|her|wife/i.test(r[pe])?'Me':'Both'):'Both';
+  return{date:d,desc:de>=0?r[de].trim():'Unknown',amt:negSpend?-a:a,skip:(ti>=0&&/^payment/i.test(r[ti]||''))||((negSpend?-a:a)<0&&/payment|thank you|autopay|transfer/i.test(de>=0?r[de]:'')),...(c=>({cat:c||'Uncategorized',unc:!c}))(ca>=0&&/\S/.test(r[ca]||'')&&!/^uncat/i.test(r[ca].trim())?r[ca].trim():''),acct:ac>=0?r[ac]:'',who:p}})
+  .filter(t=>!isNaN(t.date)&&!isNaN(t.amt)&&t.amt!==0&&!t.skip);
+ if(!out.length){alert('No usable rows found.');return}
+ TX=out;custom=true;who='All';render();e.target.value='';
+};
+document.getElementById('reset').onclick=()=>{seed=7;TX=sample();custom=false;who='All';render()};
+// Data feed: JSON in the format described in feed-spec.md, loaded from a file or from /api/finances on the same site
+function applyFeed(d){
+ const pm=s=>/husband/i.test(s||'')?'Husband':/joint|both|shared/i.test(s||'')?'Both':'Me';
+ const ty={cash:'Cash',investment:'Investments',property:'Property',credit:'Credit cards',loan:'Loans'};
+ if(d.accounts)ACCTS=d.accounts.map(a=>({n:a.name,t:ty[a.type]||a.type,o:pm(a.owner),b:a.balance,mix:a.type==='investment'?(a.allocation||{Other:1}):undefined,orig:a.originalBalance||-a.balance,rate:a.rate??'—',pay:a.payment||0}));
+ if(d.transactions){TX=d.transactions.map(t=>({date:new Date(t.date),desc:t.description,amt:Math.abs(t.amount),...(c=>({cat:c||'Uncategorized',unc:!c}))(t.category),acct:t.account||'',who:pm(t.person)})).filter(t=>!isNaN(t.date)&&t.amt>0);custom=true}
+ if(d.monthlyIncome)INC={Me:d.monthlyIncome.me||0,Husband:d.monthlyIncome.husband||0};
+ who='All';render()}
+fetch('/api/finances',{credentials:'same-origin'}).then(r=>r.ok&&/json/.test(r.headers.get('content-type')||'')?r.json():null).then(d=>d&&applyFeed(d)).catch(()=>{});
+render();
+</script>
+</body>
+</html>
