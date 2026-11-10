@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     # The only two people allowed in. Each maps to an owner value in the feed.
     me_email: str
     husband_email: str
+    # How each person is labelled on pages (the dashboard has its own labels).
+    me_name: str = "Me"
+    husband_name: str = "Husband"
 
     # Signs CSRF tokens. Any long random string.
     secret_key: str = Field(min_length=32)
@@ -26,6 +29,15 @@ class Settings(BaseSettings):
 
     # Development only: act as this user when no Tailscale identity header is present.
     dev_user_email: str | None = None
+
+    # Plaid. Switching to production is a config change: PLAID_ENV + PLAID_SECRET.
+    plaid_env: Literal["sandbox", "production"] = "sandbox"
+    plaid_client_id: str | None = None
+    plaid_secret: str | None = None
+    # Where banks that log in on their own site (OAuth: Chase, Bank of America, ...)
+    # send you back, e.g. https://ds218.tail1234.ts.net/link/oauth. Must also be
+    # added under "Allowed redirect URIs" in the Plaid dashboard.
+    plaid_redirect_uri: str | None = None
 
     @model_validator(mode="after")
     def _check(self) -> "Settings":
@@ -42,6 +54,14 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.app_env == "production"
+
+    @property
+    def plaid_configured(self) -> bool:
+        return bool(self.plaid_client_id and self.plaid_secret)
+
+    @property
+    def plaid_base_url(self) -> str:
+        return f"https://{self.plaid_env}.plaid.com"
 
     def person_for(self, email: str) -> str | None:
         """Map an email to 'me' or 'husband'; None if it isn't one of the two."""

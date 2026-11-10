@@ -1,0 +1,22 @@
+<script src="https://cdn.plaid.com/link/v2/stable/link-initialize.js" nonce="{{ nonce }}"></script>
+<script nonce="{{ nonce }}">
+// Opens Plaid Link. itemId set = reconnect an existing login (update mode).
+// The link token is kept in sessionStorage so OAuth banks can resume at /link/oauth.
+async function finishLink(publicToken,itemId){
+ if(itemId){await api('/api/items/'+itemId+'/reconnected');return 'Reconnected.'}
+ const r=await api('/api/link/exchange',{public_token:publicToken});
+ let msg=`Linked ${r.institution}: ${r.accounts.length} account${r.accounts.length===1?'':'s'}.`;
+ if(r.duplicates.length)msg+=` Hidden as already linked: ${r.duplicates.join(', ')}.`;
+ return msg}
+function openLink(token,itemId,receivedRedirectUri){
+ try{sessionStorage.setItem('plaidLink',JSON.stringify({token,itemId:itemId||null}))}catch(e){}
+ const h=Plaid.create({token,receivedRedirectUri,
+  onSuccess:async(publicToken)=>{
+   try{sessionStorage.setItem('linkResult',await finishLink(publicToken,itemId))}catch(e){try{sessionStorage.setItem('linkResult','Error: '+e.message)}catch(_){}}
+   try{sessionStorage.removeItem('plaidLink')}catch(e){}
+   location.href='/accounts'},
+  onExit:(err)=>{try{sessionStorage.removeItem('plaidLink')}catch(e){}
+   if(err){toast(err.display_message||err.error_message||'Linking stopped.')}
+   if(receivedRedirectUri)location.href='/accounts'}});
+ h.open()}
+</script>

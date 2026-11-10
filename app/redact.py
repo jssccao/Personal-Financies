@@ -25,7 +25,7 @@ def redact(text: str) -> str:
         text = pattern.sub(repl, text)
     try:
         s = get_settings()
-        for value in (s.secret_key, s.token_encryption_key):
+        for value in (s.secret_key, s.token_encryption_key, s.plaid_secret):
             if value:
                 text = text.replace(value, "[REDACTED]")
     except Exception:  # settings may be unavailable while starting up

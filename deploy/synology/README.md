@@ -211,6 +211,36 @@ In Hyper Backup, create a task to a USB drive or cloud storage, select
 `finances/backups`, turn on client-side encryption, and schedule it after 3:10
 AM, for example 4:00 AM.
 
+## 9. Plaid keys
+
+1. Sign in at dashboard.plaid.com → **Developers → Keys**. Note the
+   **client_id** and the **Sandbox** secret. Don't paste them anywhere but
+   `.env`.
+2. **Developers → API → Allowed redirect URIs**: add your app's address
+   followed by `/link/oauth`, e.g. `https://ds218.tail1234.ts.net/link/oauth`
+   (the address from `tailscale serve status`). Banks that log in on their own
+   site (Chase, Bank of America, Capital One, ...) send you back there.
+3. Edit `.env`:
+
+   ```bash
+   sudo -u finances vi /volume1/finances/.env
+   ```
+
+   Set (or add) these lines. Remove any `#` in front of them.
+
+   ```
+   PLAID_ENV=sandbox
+   PLAID_CLIENT_ID=your client_id
+   PLAID_SECRET=your sandbox secret
+   PLAID_REDIRECT_URI=https://ds218.tail1234.ts.net/link/oauth
+   ```
+
+   In `vi`: press `i` to type, `Esc` then `:wq` and Enter to save.
+4. Update and restart: run `update.sh` (below).
+
+Open **Accounts** in the app. In sandbox, every bank is a test bank: log in
+with `user_good` / `pass_good` (code `1234` if asked).
+
 ## Everyday commands
 
 Update to the latest version (after each build step):

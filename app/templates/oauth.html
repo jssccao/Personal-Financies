@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block heading %}Finishing up…{% endblock %}
+{% block content %}<div class="card"><p class="mute">Returning from your bank. If nothing happens, <a href="/accounts">go back to Accounts</a>.</p></div>{% endblock %}
+{% block scripts %}
+{% include "_link.html" %}
+<script nonce="{{ nonce }}">
+let saved=null;try{saved=JSON.parse(sessionStorage.getItem('plaidLink')||'null')}catch(e){}
+if(saved&&saved.token)openLink(saved.token,saved.itemId,location.href);else location.href='/accounts';
+</script>
+{% endblock %}

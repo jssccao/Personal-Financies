@@ -6,15 +6,14 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
-from fastapi.templating import Jinja2Templates
-
 from app import redact
 from app.auth import AuthError, User, current_user
 from app.config import get_settings
+from app.routes import accounts
+from app.templating import templates
 
 ROOT = Path(__file__).resolve().parent.parent
 DASHBOARD = ROOT / "static" / "household-finances.html"
-templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 
 
 def create_app() -> FastAPI:
@@ -39,7 +38,7 @@ def create_app() -> FastAPI:
             "font-src https://fonts.gstatic.com; "
             "img-src 'self' data:; "
             "connect-src 'self' https://*.plaid.com; "
-            "frame-src https://cdn.plaid.com; "
+            "frame-src https://*.plaid.com; "
             "frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
         )
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -61,9 +60,11 @@ def create_app() -> FastAPI:
             request, "denied.html", {"message": exc.message, "nonce": request.state.nonce}, status_code=exc.status
         )
 
+    app.include_router(accounts.router)
+
     @app.get("/healthz", include_in_schema=False)
     def healthz() -> dict:
-        # No login, and no data: used by the Docker health check.
+        # No login, and no data: used by status.sh.
         return {"ok": True}
 
     @app.get("/", response_class=HTMLResponse)

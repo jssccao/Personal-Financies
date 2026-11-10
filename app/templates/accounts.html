@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}Accounts · Household finances{% endblock %}
+{% block heading %}Accounts{% endblock %}
+{% block content %}
+{% if not settings.plaid_configured %}
+<div class="banner warn">Plaid isn't set up yet. Add <code>PLAID_CLIENT_ID</code> and <code>PLAID_SECRET</code> to <code>.env</code> on the NAS, then restart the app.</div>
+{% elif settings.plaid_env == "sandbox" %}
+<div class="banner">Sandbox mode: these are Plaid's test banks, not real accounts. Pick any bank and log in with username <b>user_good</b>, password <b>pass_good</b>. If asked for a code, use <b>1234</b>.</div>
+{% endif %}
+
+<div class="card">
+ <h2>Link an account</h2>
+ <p class="mute">Each of you links your own logins. A login you link is marked as yours; you can change any account to Joint below.</p>
+ <div class="actions">
+  <button class="btn primary" data-kind="bank" {% if not settings.plaid_configured %}disabled{% endif %}>Bank or credit card</button>
+  <button class="btn" data-kind="investments" {% if not settings.plaid_configured %}disabled{% endif %}>Investment or retirement</button>
+  <button class="btn" data-kind="loan" {% if not settings.plaid_configured %}disabled{% endif %}>Mortgage or loan</button>
+ </div>
+</div>
+
+{% for item in items %}
+<section class="card" data-item="{{ item.id }}">
+ <div class="row" style="border:0;padding-top:0">
+  <div>
+   <h2>{{ item.institution_name }}</h2>
+   <span class="mute">Linked by {{ labels[item.linked_by] }}{% if item.last_synced_at %} · synced {{ item.last_synced_at.strftime("%b %-d, %-I:%M %p") }}{% endif %}</span>
+  </div>
+  <div class="actions">
+   {% if item.status == "ok" %}<span class="badge ok">Connected</span>
+   {% elif item.status == "reauth_required" %}<span class="badge warn">Needs login</span>
+   {% else %}<span class="badge warn">Error</span>{% endif %}
+  </div>
+ </div>
+ {% if item.status != "ok" %}
+ <div class="banner warn" style="margin:8px 0">
+  {% if item.status == "reauth_required" %}{{ item.institution_name }} needs {{ labels[item.linked_by] if item.linked_by != user.person else "you" }} to log in again before it can update.{% else %}The last update failed: {{ item.last_error }}{% endif %}
+  <button class="btn small primary" data-reconnect="{{ item.id }}">Reconnect</button>
+ </div>
+ {% endif %}
+ {% for a in item.accounts|sort(attribute="name") %}
+ <div class="row" data-account="{{ a.id }}">
+  <span>{{ a.name }}{% if a.mask %} ••{{ a.mask }}{% endif %}<br><span class="mute">{{ (a.subtype or a.type)|replace("_"," ") }}{% if a.current_balance is not none %} · {{ "${:,.2f}".format(a.current_balance) }}{% if a.type in ("credit","loan") %} owed{% endif %}{% endif %}</span></span>
+  <span class="actions">
+   <select aria-label="Owner of {{ a.name }}" data-owner>
+    {% for k in ["me","husband","joint"] %}<option value="{{ k }}" {% if a.owner == k %}selected{% endif %}>{{ labels[k] }}</option>{% endfor %}
+   </select>
+   <label class="mute"><input type="checkbox" data-hidden {% if a.hidden %}checked{% endif %}> Hide</label>
+  </span>
+ </div>
+ {% endfor %}
+ <div class="actions" style="margin-top:10px">
+  <button class="btn small" data-refresh="{{ item.id }}">Refresh balances</button>
+  <button class="btn small warn" data-remove="{{ item.id }}" data-name="{{ item.institution_name }}">Remove</button>
+ </div>
+</section>
+{% else %}
+<p class="mute">Nothing linked yet.</p>
+{% endfor %}
+<p class="mute">Hidden accounts are left out of the dashboard. An account linked twice (for example a joint account each of you linked) is hidden automatically so it isn't counted twice.</p>
+{% endblock %}
+
+{% block scripts %}
+{% include "_link.html" %}
+<script nonce="{{ nonce }}">
+const busy=(b,on)=>{b.disabled=on};
+try{const m=sessionStorage.getItem('linkResult');if(m){toast(m);sessionStorage.removeItem('linkResult')}}catch(e){}
+document.querySelectorAll('[data-kind]').forEach(b=>b.onclick=async()=>{busy(b,true);
+ try{const r=await api('/api/link/token',{kind:b.dataset.kind});openLink(r.link_token,null)}catch(e){toast(e.message)}finally{busy(b,false)}});
+document.querySelectorAll('[data-reconnect]').forEach(b=>b.onclick=async()=>{busy(b,true);
+ try{const r=await api('/api/link/token',{item_id:+b.dataset.reconnect});openLink(r.link_token,+b.dataset.reconnect)}catch(e){toast(e.message)}finally{busy(b,false)}});
+document.querySelectorAll('[data-refresh]').forEach(b=>b.onclick=async()=>{busy(b,true);
+ try{const r=await api('/api/items/'+b.dataset.refresh+'/refresh');sessionStorage.setItem('linkResult',r.status==='ok'?'Balances updated.':'Couldn’t update: '+(r.error||r.status));location.reload()}catch(e){toast(e.message);busy(b,false)}});
+document.querySelectorAll('[data-remove]').forEach(b=>b.onclick=async()=>{
+ if(!confirm(`Remove ${b.dataset.name}? Plaid's access to it is cancelled and its accounts and transactions are deleted here. You can link it again later.`))return;
+ busy(b,true);try{await api('/api/items/'+b.dataset.remove+'/remove');sessionStorage.setItem('linkResult','Removed.');location.reload()}catch(e){toast(e.message);busy(b,false)}});
+document.querySelectorAll('[data-account]').forEach(row=>{const id=row.dataset.account;
+ row.querySelector('[data-owner]').onchange=async e=>{try{await api('/api/accounts/'+id,{owner:e.target.value});toast('Saved.')}catch(x){toast(x.message)}};
+ row.querySelector('[data-hidden]').onchange=async e=>{try{await api('/api/accounts/'+id,{hidden:e.target.checked});toast('Saved.')}catch(x){toast(x.message)}}});
+</script>
+{% endblock %}
