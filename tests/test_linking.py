@@ -232,3 +232,22 @@ def test_plaid_check_command(plaid_env, fake, monkeypatch):
     fake.fail_next = [fake.error(400, "INVALID_API_KEYS", "INVALID_INPUT")]
     r = CliRunner().invoke(cli.app, ["plaid-check"])
     assert r.exit_code == 1 and "don't match for sandbox" in r.output
+
+
+def test_plaid_check_reports_redirect_problems(plaid_env, fake, monkeypatch):
+    from typer.testing import CliRunner
+
+    from app import cli, config, plaid_client
+
+    monkeypatch.setenv("PLAID_REDIRECT_URI", "https://nas.example.ts.net/link/oauth")
+    config.get_settings.cache_clear()
+    real = plaid_client.PlaidClient
+    monkeypatch.setattr(plaid_client, "PlaidClient", lambda s, **kw: real(s, transport=fake.transport(), **kw))
+    ok = fake.route
+    fake.route = lambda path, body: (200, {"institutions": []}) if path == "/institutions/get" else ok(path, body)
+    r = CliRunner().invoke(cli.app, ["plaid-check"])
+    assert r.exit_code == 0 and "accepted the redirect" in r.output
+    fake.route = lambda path, body: (200, {"institutions": []}) if path == "/institutions/get" else fake.error(
+        400, "INVALID_FIELD", "INVALID_REQUEST", "OAuth redirect URI must be configured in the developer dashboard")
+    r = CliRunner().invoke(cli.app, ["plaid-check"])
+    assert r.exit_code == 1 and "https://nas.example.ts.net/link/oauth" in r.output

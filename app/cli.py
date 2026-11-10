@@ -60,6 +60,21 @@ def plaid_check() -> None:
         raise typer.Exit(1)
     typer.echo(f"OK: Plaid accepted the keys for {s.plaid_env}.")
 
+    uri = s.plaid_redirect_uri
+    typer.echo(f"PLAID_REDIRECT_URI: {uri or 'not set (only needed for banks that log in on their own site)'}")
+    if uri:
+        if not uri.startswith("https://") or not uri.endswith("/link/oauth"):
+            typer.echo("  It should start with https:// and end with /link/oauth.")
+        try:
+            PlaidClient(s, max_attempts=1).create_link_token("me", kind="bank")
+        except PlaidError as e:
+            typer.echo(f"Plaid says: {e.error_code}: {e.message}")
+            if e.error_code == "INVALID_FIELD":
+                typer.echo("Add exactly this address in the Plaid dashboard under Developers -> API -> Allowed redirect URIs:")
+                typer.echo(f"  {uri}")
+            raise typer.Exit(1)
+        typer.echo("OK: Plaid accepted the redirect address.")
+
 
 @app.command()
 def backup(keep: int = typer.Option(30, help="How many backups to keep.")) -> None:
