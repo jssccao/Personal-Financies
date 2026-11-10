@@ -43,6 +43,12 @@ class Settings(BaseSettings):
     def _check(self) -> "Settings":
         self.me_email = self.me_email.strip().lower()
         self.husband_email = self.husband_email.strip().lower()
+        # Forgive stray spaces or quotes pasted into .env around Plaid values.
+        for name in ("plaid_client_id", "plaid_secret", "plaid_redirect_uri"):
+            v = getattr(self, name)
+            if v is not None:
+                v = v.strip().strip("'\"").strip()
+                setattr(self, name, v or None)
         if self.me_email == self.husband_email:
             raise ValueError("ME_EMAIL and HUSBAND_EMAIL must be different")
         if self.dev_user_email:

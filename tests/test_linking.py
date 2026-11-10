@@ -208,3 +208,27 @@ def test_accounts_page_without_plaid_keys(client):
 
     page = client.get("/accounts", headers=as_user(ME))
     assert page.status_code == 200 and "Plaid isn" in page.text
+
+
+def test_plaid_values_are_trimmed(migrated, monkeypatch):
+    from app.config import Settings
+
+    monkeypatch.setenv("PLAID_CLIENT_ID", ' "abc123" ')
+    monkeypatch.setenv("PLAID_SECRET", "  def456  ")
+    s = Settings()
+    assert (s.plaid_client_id, s.plaid_secret) == ("abc123", "def456")
+
+
+def test_plaid_check_command(plaid_env, fake, monkeypatch):
+    from typer.testing import CliRunner
+
+    from app import cli, plaid_client
+
+    real = plaid_client.PlaidClient
+    monkeypatch.setattr(plaid_client, "PlaidClient", lambda s, **kw: real(s, transport=fake.transport(), **kw))
+    fake.route = lambda path, body: (200, {"institutions": []})
+    r = CliRunner().invoke(cli.app, ["plaid-check"])
+    assert r.exit_code == 0 and "OK" in r.output and "test-secret" not in r.output
+    fake.fail_next = [fake.error(400, "INVALID_API_KEYS", "INVALID_INPUT")]
+    r = CliRunner().invoke(cli.app, ["plaid-check"])
+    assert r.exit_code == 1 and "don't match for sandbox" in r.output

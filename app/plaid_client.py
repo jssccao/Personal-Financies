@@ -140,6 +140,10 @@ class PlaidClient:
     def remove_item(self, access_token: str) -> None:
         self.call("/item/remove", {"access_token": access_token})
 
+    def check_keys(self) -> None:
+        """A harmless call that only succeeds with valid keys for PLAID_ENV."""
+        self.call("/institutions/get", {"count": 1, "offset": 0, "country_codes": ["US"]})
+
     # -- sandbox helpers (tests and trying things out) -------------------------
     def sandbox_public_token(self, institution_id: str = "ins_109508", products: list[str] | None = None) -> str:
         return self.call(
