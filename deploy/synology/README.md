@@ -1,0 +1,246 @@
+# Running on a Synology NAS (DS218, DSM 7.2)
+
+The app runs directly on DSM, without Docker. It runs as its own DSM user
+(`finances`) and listens only on the NAS itself (127.0.0.1). The Tailscale
+package gives it an HTTPS address that only you two can open.
+
+It takes about 30–45 minutes. Commands go in an SSH session to the NAS (see
+"Connecting over SSH" at the end). `sudo` asks for your DSM admin password.
+
+## 1. Packages (Package Center)
+
+- **Tailscale**: install it, open it and sign in to your tailnet.
+- **Git Server**: installs the `git` command. You don't need to set anything
+  up in it.
+
+## 2. A user for the app (Control Panel → User & Group → Create)
+
+- Name: `finances`. Give it a long random password and save it in your
+  password manager. Nobody signs in with it.
+- Don't add it to the `administrators` group.
+- On the **Applications** step, deny everything (DSM, File Station, SMB, ...).
+
+## 3. A shared folder (Control Panel → Shared Folder → Create)
+
+- Name: `finances`, on Volume 1. Tick **Hide this shared folder in "My Network
+  Places"**. Don't encrypt it: an encrypted folder has to be unlocked by hand
+  after every restart, so the app couldn't start on its own.
+- Permissions: `finances` → **Read/Write**. Every other user, including
+  `guest`, → **No access**.
+
+The app's database and settings (`.env`) live here.
+
+## 4. Get the code onto the NAS
+
+Make a read-only "deploy key" so the NAS can download this private repository.
+It's a key that only allows downloading this one repository, nothing else in
+your GitHub account.
+
+```bash
+sudo -u finances mkdir -p /volume1/finances/.ssh
+```
+
+```bash
+sudo -u finances ssh-keygen -t ed25519 -N "" -C "ds218-finances" -f /volume1/finances/.ssh/deploy_key
+```
+
+```bash
+sudo -u finances cat /volume1/finances/.ssh/deploy_key.pub
+```
+
+Copy the line that starts with `ssh-ed25519`. On GitHub open the repository →
+**Settings → Deploy keys → Add deploy key**. Title it `DS218`, paste the line,
+and leave **Allow write access** unticked. (That line is the public half. It's
+safe to paste. The private half never leaves the NAS.)
+
+Then download the code:
+
+```bash
+sudo -u finances env GIT_SSH_COMMAND="ssh -i /volume1/finances/.ssh/deploy_key -o IdentitiesOnly=yes -o UserKnownHostsFile=/volume1/finances/.ssh/known_hosts -o StrictHostKeyChecking=accept-new" git clone -b backend git@github.com:jssccao/personal-financies.git /volume1/finances/app
+```
+
+## 5. Install
+
+```bash
+cd /volume1/finances && sudo -u finances /volume1/finances/app/deploy/synology/install.sh
+```
+
+The first run takes a few minutes. It:
+
+- installs `uv` (checksum-verified)
+- installs Python 3.12 inside the folder (DSM's own Python 3.8 isn't touched)
+- installs the app
+- asks for your two Tailscale sign-in emails
+- creates `.env` with new secret keys
+- creates the database
+
+When it finishes, **save the `TOKEN_ENCRYPTION_KEY` in your password manager**.
+Without it, a restored backup can't use the saved bank links and every account
+would have to be linked again. To see the key:
+
+```bash
+sudo -u finances grep TOKEN_ENCRYPTION_KEY /volume1/finances/.env
+```
+
+## 6. Start the app at boot (Control Panel → Task Scheduler)
+
+**Create → Triggered Task → User-defined script**
+
+- General: Task `Finances app`, User `finances`, Event **Boot-up**
+- Task Settings → Run command:
+  `bash /volume1/finances/app/deploy/synology/run.sh`
+
+**Create → Scheduled Task → User-defined script**
+
+- General: Task `Finances backup`, User `finances`
+- Schedule: Daily, 3:10 AM
+- Task Settings → Run command:
+  `bash /volume1/finances/app/deploy/synology/backup.sh`
+
+If `finances` isn't offered as the user, choose `root` and use
+`sudo -u finances bash /volume1/finances/app/deploy/synology/run.sh` (and the
+same for backup.sh) as the command instead.
+
+Select **Finances app** and click **Run** to start it now. Check it:
+
+```bash
+sudo -u finances /volume1/finances/app/deploy/synology/status.sh
+```
+
+You should see `Health check: OK`.
+
+## 7. Tailscale: HTTPS address and access rules
+
+In the Tailscale admin console (login.tailscale.com):
+
+1. **DNS**: MagicDNS and HTTPS Certificates on (if not already).
+2. **Machines** → the NAS → **Edit ACL tags** → add `tag:finances`.
+3. **Access controls**: make sure the policy has these. Use your two
+   Tailscale sign-in emails. The second grant keeps your own access to DSM
+   and SSH over Tailscale. Drop it if you only manage the NAS from home.
+
+   ```json
+   "tagOwners": { "tag:finances": ["autogroup:admin"] },
+   "grants": [
+     { "src": ["you@example.com", "him@example.com"], "dst": ["tag:finances"], "ip": ["tcp:443"] },
+     { "src": ["you@example.com"], "dst": ["tag:finances"], "ip": ["tcp:5000", "tcp:5001", "tcp:22"] },
+     { "src": ["autogroup:member"], "dst": ["autogroup:self"], "ip": ["*"] }
+   ]
+   ```
+
+Then on the NAS, check the Tailscale version. It needs 1.52 or newer. If it's
+older, update it in Package Center.
+
+```bash
+/var/packages/Tailscale/target/bin/tailscale version
+```
+
+Turn on Tailscale Serve (HTTPS on the tailnet → the app):
+
+```bash
+sudo /var/packages/Tailscale/target/bin/tailscale serve --bg 8471
+```
+
+```bash
+/var/packages/Tailscale/target/bin/tailscale serve status
+```
+
+The status shows the address, like `https://ds218.tail1234.ts.net`. Open it on
+a phone or laptop signed in to Tailscale and you'll see the dashboard (still
+sample data until Plaid is connected). The setting survives restarts.
+
+If that address shows a DSM page or an error instead, port 443 is taken on the
+NAS. Use another port:
+
+```bash
+sudo /var/packages/Tailscale/target/bin/tailscale serve --bg --https=8443 8471
+```
+
+Then also change `tcp:443` to `tcp:8443` in the access rules.
+
+## 8. Off-NAS backups (Hyper Backup)
+
+`backups/` gets a fresh database copy every night (the newest 30 are kept).
+They're on the same disk as the database, so also copy them somewhere else.
+In Hyper Backup, create a task to a USB drive or cloud storage, select
+`finances/backups`, turn on client-side encryption, and schedule it after 3:10
+AM, for example 4:00 AM.
+
+## Everyday commands
+
+Update to the latest version (after each build step):
+
+```bash
+sudo -u finances /volume1/finances/app/deploy/synology/update.sh
+```
+
+Status and recent log lines:
+
+```bash
+sudo -u finances /volume1/finances/app/deploy/synology/status.sh
+```
+
+Full log:
+
+```bash
+sudo -u finances tail -n 50 /volume1/finances/logs/app.log
+```
+
+Stop it:
+
+```bash
+sudo -u finances /volume1/finances/app/deploy/synology/stop.sh
+```
+
+Start it:
+
+```bash
+sudo -u finances /volume1/finances/app/deploy/synology/run.sh
+```
+
+Edit settings (then run update.sh or stop/start):
+
+```bash
+sudo -u finances vi /volume1/finances/.env
+```
+
+## Restoring a backup
+
+1. Stop the app (`stop.sh` above).
+2. Copy the backup over the database. Use the backup's real file name:
+
+   ```bash
+   sudo -u finances cp /volume1/finances/backups/finances-YYYYMMDD-HHMMSS.db /volume1/finances/data/finances.db
+   ```
+
+3. Remove the database's temporary files:
+
+   ```bash
+   sudo -u finances rm -f /volume1/finances/data/finances.db-wal /volume1/finances/data/finances.db-shm
+   ```
+
+4. Start the app (`run.sh` above).
+
+If you restore onto a new NAS, also restore `.env`, or at least its
+`TOKEN_ENCRYPTION_KEY`.
+
+## Connecting over SSH
+
+Turn on SSH in Control Panel → Terminal & SNMP. Then, from Terminal (Mac) or
+PowerShell (Windows) on a computer at home:
+
+```bash
+ssh your-admin-user@192.168.x.x
+```
+
+## Security notes
+
+- The app accepts only requests from the NAS itself that carry a Tailscale
+  sign-in email, and only your two emails. Tailscale Serve is the only way in
+  from outside. The NAS's normal network doesn't expose it.
+- Two-factor sign-in comes from the accounts you use to sign in to Tailscale.
+  Turn it on in both.
+- Anyone who can run programs on the NAS (DSM administrators) could reach the
+  app directly. Keep the admin accounts to yourselves, with two-factor on DSM
+  sign-in too (Personal → Security → 2-Factor Authentication).
+- You can turn SSH off again when you aren't using it.

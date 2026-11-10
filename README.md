@@ -4,7 +4,8 @@ A private household finance backend for two people. It links accounts through
 Plaid, stores the data in SQLite, and serves `static/household-finances.html`
 with its data feed at `/api/finances` (format: `feed-spec.md`).
 
-It runs on a Synology NAS in Docker, reachable only over Tailscale. Tailscale
+It runs directly on a Synology NAS (no Docker), reachable only over Tailscale.
+Setup steps: [`deploy/synology/README.md`](deploy/synology/README.md). Tailscale
 handles login (and two-factor, through each person's Google/Apple/etc.
 account); the app only lets in the two emails set in `.env`.
 
@@ -13,7 +14,7 @@ account); the app only lets in the two emails set in `.env`.
 
 ## Run locally (development)
 
-Requires Python 3.12+.
+Requires Python 3.12+. Dependencies are pinned in `uv.lock`.
 
 ```bash
 python3 -m venv .venv
