@@ -22,7 +22,8 @@ h2{font-size:17px;margin:0 0 12px;font-weight:600}
 .seg button{border:0;background:none;color:var(--ink);padding:8px 14px;font:inherit;cursor:pointer}
 .seg button[aria-pressed=true]{background:var(--accent);color:#fff}
 .btn{border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:8px 14px;border-radius:999px;font:inherit;cursor:pointer}
-button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+a.btn{text-decoration:none;display:inline-block}
+button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .banner{background:var(--surface);border-left:4px solid var(--accent);padding:10px 14px;border-radius:6px;margin-bottom:16px;color:var(--mute);font-size:14px}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:16px}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px}
@@ -57,6 +58,7 @@ select{font:inherit;font-size:13px;color:var(--ink);background:var(--surface);bo
  <div><h1>Household finances</h1><p class="sub" id="sub"></p></div>
  <div class="tools">
   <div class="seg" id="who" role="group" aria-label="Whose accounts"></div>
+  <a class="btn" href="/accounts">Accounts</a>
   <button class="btn" id="imp">Import CSV or JSON</button>
   <button class="btn" id="reset" hidden>Use sample data</button>
   <input type="file" id="file" accept=".csv,.json" hidden>
