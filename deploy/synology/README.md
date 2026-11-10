@@ -133,19 +133,36 @@ You should see `Health check: OK`.
 In the Tailscale admin console (login.tailscale.com):
 
 1. **DNS**: MagicDNS and HTTPS Certificates on (if not already).
-2. **Machines** → the NAS → **Edit ACL tags** → add `tag:finances`.
-3. **Access controls**: make sure the policy has these. Use your two
-   Tailscale sign-in emails. The second grant keeps your own access to DSM
-   and SSH over Tailscale. Drop it if you only manage the NAS from home.
+2. **Access controls**: switch to the **JSON editor**. A new tailnet has one
+   "allow all" rule (`"src": ["*"], "dst": ["*"], "ip": ["*"]`). Replace that
+   whole `"grants": [ ... ],` block with the one below, using your two
+   Tailscale sign-in emails. If the file already has a `tagOwners` section,
+   add the `tag:finances` line to it instead of adding a second one. Leave the
+   other sections (such as `"ssh"`) as they are. The second grant keeps your
+   own access to DSM and SSH over Tailscale. Drop it if you only manage the
+   NAS from home.
 
    ```json
-   "tagOwners": { "tag:finances": ["autogroup:admin"] },
+   "tagOwners": {
+     "tag:finances": ["autogroup:admin"],
+   },
+
    "grants": [
+     // You two can open the finances app (HTTPS) on the NAS.
      { "src": ["you@example.com", "him@example.com"], "dst": ["tag:finances"], "ip": ["tcp:443"] },
+     // You can manage the NAS (DSM and SSH) over Tailscale.
      { "src": ["you@example.com"], "dst": ["tag:finances"], "ip": ["tcp:5000", "tcp:5001", "tcp:22"] },
-     { "src": ["autogroup:member"], "dst": ["autogroup:self"], "ip": ["*"] }
-   ]
+     // Everyone can reach their own devices.
+     { "src": ["autogroup:member"], "dst": ["autogroup:self"], "ip": ["*"] },
+   ],
    ```
+
+   After this, your devices and your husband's can't reach each other over
+   Tailscale, only the NAS app and each person's own devices. Your home
+   network isn't affected.
+3. **Machines** → the NAS → ⋯ → **Edit ACL tags** → add `tag:finances`. (This
+   only works after step 2, which defines the tag. Tagged devices don't hit
+   the 180-day key expiry.)
 
 Then on the NAS, check the Tailscale version. It needs 1.52 or newer. If it's
 older, update it in Package Center.
