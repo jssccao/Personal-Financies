@@ -137,25 +137,34 @@ In the Tailscale admin console (login.tailscale.com):
    "allow all" rule (`"src": ["*"], "dst": ["*"], "ip": ["*"]`). Replace that
    whole `"grants": [ ... ],` block with the one below, using your two
    Tailscale sign-in emails. If the file already has a `tagOwners` section,
-   add the `tag:finances` line to it instead of adding a second one. Leave the
+   add the `tag:finances` line to it instead of adding a second one (same for
+   `groups`). Leave the
    other sections (such as `"ssh"`) as they are. The second grant keeps your
    own access to DSM and SSH over Tailscale. Drop it if you only manage the
    NAS from home.
 
    ```json
+   "groups": {
+     // Add your husband's email here when he joins the tailnet.
+     "group:household": ["you@example.com", "him@example.com"],
+   },
+
    "tagOwners": {
      "tag:finances": ["autogroup:admin"],
    },
 
    "grants": [
      // You two can open the finances app (HTTPS) on the NAS.
-     { "src": ["you@example.com", "him@example.com"], "dst": ["tag:finances"], "ip": ["tcp:443"] },
+     { "src": ["group:household"], "dst": ["tag:finances"], "ip": ["tcp:443"] },
      // You can manage the NAS (DSM and SSH) over Tailscale.
      { "src": ["you@example.com"], "dst": ["tag:finances"], "ip": ["tcp:5000", "tcp:5001", "tcp:22"] },
      // Everyone can reach their own devices.
      { "src": ["autogroup:member"], "dst": ["autogroup:self"], "ip": ["*"] },
    ],
    ```
+
+   If your husband hasn't joined Tailscale yet, list only your email in
+   `group:household` for now (see "Adding your husband later" below).
 
    After this, your devices and your husband's can't reach each other over
    Tailscale, only the NAS app and each person's own devices. Your home
@@ -239,6 +248,24 @@ Edit settings (then run update.sh or stop/start):
 ```bash
 sudo -u finances vi /volume1/finances/.env
 ```
+
+## Adding your husband later
+
+If he wasn't on Tailscale at install time, enter `husband@pending.invalid` when
+`install.sh` asks for his email. `.invalid` can never be a real address. When
+he joins:
+
+1. Tailscale admin console → **Users → Invite users**. He signs in with the
+   account he prefers (Google, Apple, ...) and turns on two-factor there.
+2. Copy his email as shown in **Users**, and add it to `group:household` in
+   the access policy.
+3. Edit `HUSBAND_EMAIL=` in `.env`:
+
+   ```bash
+   sudo -u finances vi /volume1/finances/.env
+   ```
+
+4. Restart the app (`stop.sh`, then `run.sh`, as above).
 
 ## Restoring a backup
 
