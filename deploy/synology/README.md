@@ -44,6 +44,25 @@ sudo -u finances mkdir -p /volume1/finances/.ssh
 sudo -u finances ssh-keygen -t ed25519 -N "" -C "ds218-finances" -f /volume1/finances/.ssh/deploy_key
 ```
 
+Synology shared folders use their own permission system (ACLs), which makes
+every file look open to everyone (`0777`). The folder's sharing settings still
+keep other users out, but SSH refuses a key that looks open. Take the key file
+out of the ACL system and make it private to `finances`:
+
+```bash
+sudo /usr/syno/bin/synoacltool -del /volume1/finances/.ssh/deploy_key
+```
+
+```bash
+sudo chmod 600 /volume1/finances/.ssh/deploy_key
+```
+
+```bash
+sudo ls -l /volume1/finances/.ssh/deploy_key
+```
+
+The last command should start with `-rw-------` and show `finances`.
+
 ```bash
 sudo -u finances cat /volume1/finances/.ssh/deploy_key.pub
 ```
