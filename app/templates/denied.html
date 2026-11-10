@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Not signed in</title>
+<style>
+:root{--bg:#eef2f4;--surface:#fff;--ink:#14232e;--mute:#5d6f7b;--line:#d5dee3}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1a21;--surface:#17252e;--ink:#e8eff2;--mute:#92a5b0;--line:#2a3b46;color-scheme:dark}}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:480px;margin:15vh auto;padding:0 16px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:20px}
+h1{font-size:22px;margin:0 0 8px}p{color:var(--mute);margin:0}
+</style>
+</head>
+<body><main><div class="card"><h1>Household finances</h1><p>{{ message }}</p></div></main></body>
+</html>
