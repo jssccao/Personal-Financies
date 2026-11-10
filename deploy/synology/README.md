@@ -220,6 +220,8 @@ AM, for example 4:00 AM.
    followed by `/link/oauth`, e.g. `https://ds218.tail1234.ts.net/link/oauth`
    (the address from `tailscale serve status`). Banks that log in on their own
    site (Chase, Bank of America, Capital One, ...) send you back there.
+   You only type it into Plaid; there's no need to open it. (Before step 4
+   it shows "Not Found", because that page arrives with the update.)
 3. Edit `.env`:
 
    ```bash
