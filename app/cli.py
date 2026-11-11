@@ -299,6 +299,35 @@ def reclassify() -> None:
     typer.echo(f"{changed} transaction(s) updated.")
 
 
+@app.command("reset-plaid-data")
+def reset_plaid_data(yes: bool = typer.Option(False, "--yes", help="Confirm deleting the data.")) -> None:
+    """Delete every linked login with its accounts, transactions and holdings
+    (e.g. before moving from sandbox to production). Category rules,
+    categories and settings are kept. Logins are also removed at Plaid when
+    possible. Make a backup first."""
+    from sqlalchemy import delete, select
+
+    from app import linking
+    from app.models import PlaidItem, SyncRun
+    from app.plaid_client import PlaidError, get_plaid
+
+    with _session() as s:
+        items = s.scalars(select(PlaidItem)).all()
+        if not yes:
+            typer.echo(f"This deletes {len(items)} linked login(s) and all their accounts, transactions and holdings.")
+            typer.echo("Rules, categories and settings are kept. Run `finances backup` first, then add --yes.")
+            raise typer.Exit(1)
+        for item in items:
+            try:
+                get_plaid().remove_item(linking.access_token(item))
+            except (PlaidError, ValueError):
+                pass  # e.g. a sandbox login after switching to production: nothing to remove there
+            s.delete(item)
+        s.execute(delete(SyncRun))
+        s.commit()
+    typer.echo(f"Deleted {len(items)} linked login(s). Restart the app, then link your accounts again.")
+
+
 @app.command("sandbox-break-login")
 def sandbox_break_login() -> None:
     """Sandbox only: make every linked login need a new bank login, to try Reconnect."""

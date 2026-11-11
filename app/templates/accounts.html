@@ -59,7 +59,7 @@
  {% endfor %}
  <div class="actions" style="margin-top:10px">
   <button class="btn small" data-refresh="{{ item.id }}">Refresh balances</button>
-  <button class="btn small warn" data-remove="{{ item.id }}" data-name="{{ item.institution_name }}">Remove</button>
+  <button class="btn small warn" data-remove="{{ item.id }}" data-name="{{ item.institution_name }}" data-prod="{{ 1 if settings.plaid_env == 'production' else 0 }}">Remove</button>
  </div>
 </section>
 {% else %}
@@ -80,7 +80,8 @@ document.querySelectorAll('[data-reconnect]').forEach(b=>b.onclick=async()=>{bus
 document.querySelectorAll('[data-refresh]').forEach(b=>b.onclick=async()=>{busy(b,true);
  try{const r=await api('/api/items/'+b.dataset.refresh+'/refresh');sessionStorage.setItem('linkResult',r.status==='ok'?'Balances updated.':'Couldn’t update: '+(r.error||r.status));location.reload()}catch(e){toast(e.message);busy(b,false)}});
 document.querySelectorAll('[data-remove]').forEach(b=>b.onclick=async()=>{
- if(!confirm(`Remove ${b.dataset.name}? Plaid's access to it is cancelled and its accounts and transactions are deleted here. You can link it again later.`))return;
+ const slot=b.dataset.prod==='1'?" On Plaid's Trial plan a removed login still counts toward the 10-login limit; to fix a login, use Reconnect instead.":'';
+ if(!confirm(`Remove ${b.dataset.name}? Plaid's access to it is cancelled and its accounts and transactions are deleted here.${slot}`))return;
  busy(b,true);try{await api('/api/items/'+b.dataset.remove+'/remove');sessionStorage.setItem('linkResult','Removed.');location.reload()}catch(e){toast(e.message);busy(b,false)}});
 const sn=document.getElementById('syncnow');
 async function pollSync(){const r=await fetch('/api/sync',{credentials:'same-origin'}).then(r=>r.json());

@@ -195,3 +195,28 @@ def test_cli_summary(web, fake, plaid):
     do_sync(plaid)
     out = CliRunner().invoke(cli.app, ["summary"]).output
     assert "2 transactions" in out and "Groceries" in out and "84.12" in out and "card payment" in out
+
+
+def test_reset_plaid_data_keeps_rules_and_settings(web, fake, plaid, monkeypatch):
+    from app import cli, plaid_client, settings_store
+
+    monkeypatch.setattr(plaid_client, "get_plaid", lambda: plaid)
+    from app.models import Account, CategoryRule, Setting
+
+    link(web, ME)
+    st = item_state(fake)
+    st["sync_pages"] = [{"added": [txn("t1", st["accounts"][1]["account_id"], 5.0, "CAFE")]}]
+    do_sync(plaid)
+    with session() as s:
+        settings_store.set_value(s, "home_value", "640000")
+        s.commit()
+        rules = s.query(CategoryRule).count()
+    r = CliRunner().invoke(cli.app, ["reset-plaid-data"])
+    assert r.exit_code == 1 and "backup" in r.output
+    r = CliRunner().invoke(cli.app, ["reset-plaid-data", "--yes"])
+    assert r.exit_code == 0 and "Deleted 1" in r.output
+    assert not fake.items  # removed at Plaid too
+    with session() as s:
+        assert s.query(PlaidItem).count() == 0 and s.query(Account).count() == 0 and s.query(Transaction).count() == 0
+        assert s.query(SyncRun).count() == 0
+        assert s.query(CategoryRule).count() == rules and s.get(Setting, "home_value") is not None
