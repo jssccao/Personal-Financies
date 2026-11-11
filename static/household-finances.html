@@ -25,6 +25,8 @@ h2{font-size:17px;margin:0 0 12px;font-weight:600}
 a.btn{text-decoration:none;display:inline-block}
 button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .banner{background:var(--surface);border-left:4px solid var(--accent);padding:10px 14px;border-radius:6px;margin-bottom:16px;color:var(--mute);font-size:14px}
+.banner.warn{border-left-color:var(--up);color:var(--ink)}
+.banner a,.kpi a{color:var(--accent)}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:16px}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px}
 .kpi b{display:block;font-size:26px;font-weight:800;letter-spacing:-.02em}
@@ -58,6 +60,7 @@ select{font:inherit;font-size:13px;color:var(--ink);background:var(--surface);bo
  <div><h1>Household finances</h1><p class="sub" id="sub"></p></div>
  <div class="tools">
   <div class="seg" id="who" role="group" aria-label="Whose accounts"></div>
+  <button class="btn" id="syncbtn" hidden>Sync now</button>
   <a class="btn" href="/accounts">Accounts</a>
   <button class="btn" id="imp">Import CSV or JSON</button>
   <button class="btn" id="reset" hidden>Use sample data</button>
@@ -65,6 +68,7 @@ select{font:inherit;font-size:13px;color:var(--ink);background:var(--surface);bo
  </div>
 </header>
 <div class="banner" id="banner">You’re looking at sample data. Import a CSV export from your bank or card to see your real spending. It stays in your browser.</div>
+<div class="banner warn" id="alert" role="status" hidden></div>
 <section class="kpis" id="kpis"></section>
 <section class="grid">
  <div class="card"><h2 id="pt">Spending by category</h2><div class="pie"><svg class="donut" id="donut" viewBox="0 0 200 200" role="img" aria-label="Spending by category"></svg><ul class="legend" id="legend"></ul></div><div class="insight" id="insight"></div></div>
@@ -87,7 +91,9 @@ const fmt=n=>n.toLocaleString('en-US',{style:'currency',currency:'USD',maximumFr
 let INC=null;
 let RULES={};try{RULES=JSON.parse(localStorage.getItem('rules')||'{}')}catch(e){}
 const norm=s=>s.toLowerCase().replace(/^(tst|sq|sp|dd|uep|paypal|pp)\s*\*\s*/,'').replace(/[#*].*$/,'').replace(/\d+/g,'').replace(/[\s\-]+$/,'').replace(/\s+/g,' ').trim();
-const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// "2026-10-01" is midnight UTC to new Date(), i.e. the previous evening in US time zones. Read plain dates as local.
+const parseDate=s=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s).trim());return m?new Date(+m[1],+m[2]-1,+m[3]):new Date(s)};
 const KW=[['Groceries',/grocer|safeway|trader joe|whole foods|costco|kroger|aldi|sprouts|instacart|market/],['Dining',/restaurant|cafe|coffee|starbucks|chipotle|doordash|grubhub|pizza|sushi|grill|mcdonald|taco|bakery|uber eats|bar$/],['Transport',/uber|lyft|shell|chevron|exxon|gas|parking|metro|transit|fuel|toll/],['Utilities',/electric|power|water|internet|comcast|xfinity|verizon|t-mobile|at&t|pg&e|utilit/],['Subscriptions',/netflix|spotify|hulu|disney|icloud|apple\.com|youtube|subscription|adobe/],['Shopping',/amazon|amzn|target|walmart|best buy|home depot|ikea|etsy|nike/],['Travel',/airline|delta|united air|southwest|airbnb|hotel|marriott|hilton|expedia/],['Health',/pharmacy|cvs|walgreens|dental|clinic|medical|doctor|health|gym|fitness/],['Entertainment',/amc|theat|cinema|concert|ticketmaster|steam|bowling/],['Housing',/mortgage|rent|hoa|rocket/]];
 const KW0=[['Household',/payrange/],['Credits',/paze credit|fee refund|statement credit/],['Insurance',/allstate|geico|state farm|progressive|insurance/],['Transport',/supercharger|chargepoint|clipper|parkmobile|spothero|^tesla$|lyft|^uber$|uber trip/],['Subscriptions',/spotify/],['Groceries',/wholefds|whole foods|99 ranch|supermarket|sprouts|safeway|trader joe|costco/],['Dining',/\bpho\b|\btea\b|heytea|sushi|radish|izakaya|kitchen|bbq|noodle|parfait|hungrypanda|doordash|in-n-out|\bwok\b|caribbean|starbucks|dashmart|chicken|coffee|cafe/],['Shopping',/walmart|nordstrom|vivaia|amzn|amazon/],['Entertainment',/nintendo|\bamc\b/],['Travel',/nomadesim|airalo/],['Housing',/pacific pure|maint/]];
 const guess=k=>{const m=KW0.concat(KW).find(x=>x[1].test(k));return m&&m[0]};
@@ -149,30 +155,30 @@ function render(){
   [fmt(nw),'Net worth'],
   [fmt(ls),`Spent in ${mname}<br><span class="${chg>0?'up':'down'}">${chg>0?'▲':'▼'} ${Math.abs(chg).toFixed(0)}% vs ${pname}</span>`],
   [fmt(tot('Cash')),'Cash on hand'],
-  [Math.round(Math.max(0,(inc-ls)/inc*100))+'%',`Saved in ${mname}<br><span>of ${fmt(inc)} income (estimate)</span>`]
+  inc>0?[Math.round(Math.max(0,(inc-ls)/inc*100))+'%',`Saved in ${mname}<br><span>of ${fmt(inc)} income (estimate)</span>`]:['—',`Saved in ${mname}<br><span>Add monthly incomes in <a href="/settings">Settings</a></span>`]
  ].map(k=>`<div class="card kpi"><b>${k[0]}</b><span>${k[1]}</span></div>`).join('');
  // donut
  const cats=Object.entries(by(last,'cat')).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]),pc=by(prev,'cat');
  let a0=0,paths='';
- cats.forEach(([c,v],i)=>{const a1=a0+v/ls*2*Math.PI;paths+=`<path d="${arc(a0,Math.min(a1,a0+6.2831))}" stroke="${COLORS[i%10]}" stroke-width="30" fill="none" data-i="${i}"><title>${c}: ${fmt(v)}</title></path>`;a0=a1});
+ cats.forEach(([c,v],i)=>{const a1=a0+v/ls*2*Math.PI;paths+=`<path d="${arc(a0,Math.min(a1,a0+6.2831))}" stroke="${COLORS[i%10]}" stroke-width="30" fill="none" data-i="${i}"><title>${esc(c)}: ${fmt(v)}</title></path>`;a0=a1});
  el('donut').innerHTML=paths+`<text x="100" y="98" text-anchor="middle" font-size="22" font-weight="800" fill="currentColor" id="dc">${fmt(ls)}</text><text x="100" y="116" text-anchor="middle" font-size="11" fill="var(--mute)" id="dl">total spend</text>`;
  el('legend').innerHTML=cats.map(([c,v],i)=>{const d=pc[c]?(v-pc[c])/pc[c]*100:null;
-  return `<li data-i="${i}"><span class="dot" style="background:${COLORS[i%10]}"></span><span>${c}</span><span>${fmt(v)}</span><span class="d ${d>0?'up':'down'}">${d===null?'new':(d>0?'+':'')+d.toFixed(0)+'%'}</span></li>`}).join('');
+  return `<li data-i="${i}"><span class="dot" style="background:${COLORS[i%10]}"></span><span>${esc(c)}</span><span>${fmt(v)}</span><span class="d ${d>0?'up':'down'}">${d===null?'new':(d>0?'+':'')+d.toFixed(0)+'%'}</span></li>`}).join('');
  const hl=i=>{document.querySelectorAll('#donut path').forEach(p=>p.style.opacity=i==null||p.dataset.i==i?1:.25);
   el('dc').textContent=i==null?fmt(ls):fmt(cats[i][1]);el('dl').textContent=i==null?'total spend':cats[i][0]+' · '+(cats[i][1]/ls*100).toFixed(0)+'%'};
  document.querySelectorAll('#legend li,#donut path').forEach(n=>{n.onmouseenter=()=>hl(+n.dataset.i);n.onmouseleave=()=>hl(null)});
  // insight
  const gr=cats.map(([c,v])=>[c,v-(pc[c]||0),pc[c]]).filter(x=>x[2]).sort((a,b)=>b[1]-a[1])[0];
  const disc=cats.filter(([c])=>!['Housing','Utilities'].includes(c)).reduce((s,x)=>s+x[1],0);
- el('insight').innerHTML=`<b>Worth a look:</b> ${gr&&gr[1]>0?`${gr[0]} rose ${fmt(gr[1])} from ${pname}. `:''}${fmt(disc)} (${(disc/ls*100).toFixed(0)}%) of the month went to flexible spending, not housing or utilities.`;
+ el('insight').innerHTML=`<b>Worth a look:</b> ${gr&&gr[1]>0?`${esc(gr[0])} rose ${fmt(gr[1])} from ${pname}. `:''}${ls>0?`${fmt(disc)} (${(disc/ls*100).toFixed(0)}%) of the month went to flexible spending, not housing or utilities.`:`No spending recorded for ${mname} yet.`}`;
  // merchants
- const mm=Object.entries(by(last,'desc')).sort((a,b)=>b[1]-a[1]).slice(0,7);
+ const mm=Object.entries(by(last,'desc')).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]).slice(0,7);
  const cnt=last.reduce((m,x)=>(m[x.desc]=(m[x.desc]||0)+1,m),{});
- el('merch').innerHTML=mm.map(([m,v])=>`<div class="row"><span>${m} <small>${cnt[m]} charge${cnt[m]>1?'s':''}</small></span><b>${fmt(v)}</b></div>`).join('')
-  +`<p class="note">Biggest single charge: ${(l=>l.desc+' '+fmt(l.amt))(last.reduce((a,b)=>b.amt>a.amt?b:a,last[0]))}</p>`;
+ el('merch').innerHTML=mm.map(([m,v])=>`<div class="row"><span>${esc(m)} <small>${cnt[m]} charge${cnt[m]>1?'s':''}</small></span><b>${fmt(v)}</b></div>`).join('')
+  +(last.length?`<p class="note">Biggest single charge: ${(l=>esc(l.desc)+' '+fmt(l.amt))(last.reduce((a,b)=>b.amt>a.amt?b:a,last[0]))}</p>`:'');
  // accounts
  const groups=['Cash','Investments','Property','Credit cards','Loans'];
- el('accts').innerHTML=groups.map(g=>{const rows=A.filter(a=>a.t===g);return rows.length?`<div class="grp"><span>${g}</span><span>${fmt(tot(g))}</span></div>`+rows.map(a=>`<div class="row"><span>${a.n} <small>${a.o==='Both'?'Joint':P[a.o]}</small></span><span>${fmt(a.b)}</span></div>`).join(''):''}).join('');
+ el('accts').innerHTML=groups.map(g=>{const rows=A.filter(a=>a.t===g);return rows.length?`<div class="grp"><span>${g}</span><span>${fmt(tot(g))}</span></div>`+rows.map(a=>`<div class="row"><span>${esc(a.n)} <small>${a.o==='Both'?'Joint':P[a.o]}</small></span><span>${fmt(a.b)}</span></div>`).join(''):''}).join('');
  // investments + mortgage
  const inv=A.filter(a=>a.t==='Investments'),it=inv.reduce((s,a)=>s+a.b,0),mx={};
  inv.forEach(a=>Object.entries(a.mix||{Other:1}).forEach(([k,v])=>mx[k]=(mx[k]||0)+a.b*v));
@@ -187,7 +193,7 @@ function render(){
  const sh=who==='All'?1:.5;let over=0,tb=0;
  el('bud').innerHTML=cats.map(([c,v])=>{const b=BUD[c]!=null?BUD[c]*sh:null;const r=b?v/b:0;if(b){tb+=b;if(r>1)over++}
   const col=!b?'var(--mute)':r>1?'var(--up)':r>.85?'#e0a030':'var(--down)';
-  return `<div style="margin-bottom:10px"><div class="row" style="border:0;padding:0"><span>${c}</span><button class="btn lnk" data-c="${c}">${b?fmt(v)+' of '+fmt(b):fmt(v)+' · set budget'}</button></div><div class="bar" style="margin:4px 0"><i style="width:${b?Math.min(100,r*100):0}%;background:${col}"></i></div></div>`}).join('');
+  return `<div style="margin-bottom:10px"><div class="row" style="border:0;padding:0"><span>${esc(c)}</span><button class="btn lnk" data-c="${esc(c)}">${b?fmt(v)+' of '+fmt(b):fmt(v)+' · set budget'}</button></div><div class="bar" style="margin:4px 0"><i style="width:${b?Math.min(100,r*100):0}%;background:${col}"></i></div></div>`}).join('');
  el('budsum').textContent=`${fmt(ls)} spent of ${fmt(tb)} budgeted. ${over?over+' categor'+(over>1?'ies':'y')+' over budget.':'Nothing over budget.'} Tap an amount to change it.`;
  document.querySelectorAll('#bud .lnk').forEach(b=>b.onclick=()=>{const v=prompt('Monthly budget for '+b.dataset.c+' (household total)',BUD[b.dataset.c]||'');if(v===null)return;const n=parseFloat(v.replace(/[$,]/g,''));if(!isNaN(n)){BUD[b.dataset.c]=n/(who==='All'?1:.5);render()}});
  // recurring: charged once in each of the last two months
@@ -196,8 +202,8 @@ function render(){
  const rec=Object.keys(g1).filter(k=>g1[k].length===1&&g2[k]&&g2[k].length===1).map(k=>{const x=g1[k][0],d=x.date.getDate();let nd=new Date(td.getFullYear(),td.getMonth(),d);if(nd<td)nd=new Date(td.getFullYear(),td.getMonth()+1,d);
   return{n:k,a:x.amt,nd,vary:Math.abs(x.amt-g2[k][0].amt)/g2[k][0].amt>.05}}).sort((a,b)=>a.nd-b.nd);
  const rt=rec.reduce((s,x)=>s+x.a,0);
- el('recsum').textContent=rec.length?`${rec.length} bills, about ${fmt(rt)} a month (${(rt/ls*100).toFixed(0)}% of spending). Next due dates are estimated.`:'No repeating charges found yet. Import at least two months of transactions.';
- el('rec').innerHTML=rec.map(x=>`<div class="row"><span>${x.n} <small>${x.nd.toLocaleDateString('en-US',{month:'short',day:'numeric'})}${x.vary?' · amount varies':''}</small></span><b>${fmt(x.a)}</b></div>`).join('');
+ el('recsum').textContent=rec.length?`${rec.length} bills, about ${fmt(rt)} a month${ls>0?` (${(rt/ls*100).toFixed(0)}% of spending)`:''}. Next due dates are estimated.`:'No repeating charges found yet. Import at least two months of transactions.';
+ el('rec').innerHTML=rec.map(x=>`<div class="row"><span>${esc(x.n)} <small>${x.nd.toLocaleDateString('en-US',{month:'short',day:'numeric'})}${x.vary?' · amount varies':''}</small></span><b>${fmt(x.a)}</b></div>`).join('');
  el('who').innerHTML=['All','Me','Husband'].map(k=>`<button aria-pressed="${who===k}" data-k="${k}">${k==='All'?'Together':P[k]}</button>`).join('');
  document.querySelectorAll('#who button').forEach(b=>b.onclick=()=>{who=b.dataset.k;render()});
  el('banner').hidden=custom;el('reset').hidden=!custom;
@@ -215,7 +221,7 @@ document.getElementById('file').onchange=async e=>{
  const [di,de,am,ca,ac,pe]=['date','desc','amount','categ','account','person'].map(ix);
  const ti=ix('type'),amts=rows.slice(1).map(r=>parseFloat(String(r[am]).replace(/[$,]/g,''))).filter(x=>!isNaN(x)),negSpend=amts.filter(x=>x<0).length>amts.filter(x=>x>0).length;
  if(di<0||am<0){alert('Couldn’t find “date” and “amount” columns. Add a header row with: date, description, amount, category (optional), account (optional), person (optional).');return}
- const out=rows.slice(1).map(r=>{const a=parseFloat(String(r[am]).replace(/[$,]/g,''));const d=new Date(r[di]);
+ const out=rows.slice(1).map(r=>{const a=parseFloat(String(r[am]).replace(/[$,]/g,''));const d=parseDate(r[di]);
   const p=pe>=0?(/hus|him|his/i.test(r[pe])?'Husband':/me|you|her|wife/i.test(r[pe])?'Me':'Both'):'Both';
   return{date:d,desc:de>=0?r[de].trim():'Unknown',amt:negSpend?-a:a,skip:(ti>=0&&/^payment/i.test(r[ti]||''))||((negSpend?-a:a)<0&&/payment|thank you|autopay|transfer/i.test(de>=0?r[de]:'')),...(c=>({cat:c||'Uncategorized',unc:!c}))(ca>=0&&/\S/.test(r[ca]||'')&&!/^uncat/i.test(r[ca].trim())?r[ca].trim():''),acct:ac>=0?r[ac]:'',who:p}})
   .filter(t=>!isNaN(t.date)&&!isNaN(t.amt)&&t.amt!==0&&!t.skip);
@@ -228,10 +234,30 @@ function applyFeed(d){
  const pm=s=>/husband/i.test(s||'')?'Husband':/joint|both|shared/i.test(s||'')?'Both':'Me';
  const ty={cash:'Cash',investment:'Investments',property:'Property',credit:'Credit cards',loan:'Loans'};
  if(d.accounts)ACCTS=d.accounts.map(a=>({n:a.name,t:ty[a.type]||a.type,o:pm(a.owner),b:a.balance,mix:a.type==='investment'?(a.allocation||{Other:1}):undefined,orig:a.originalBalance||-a.balance,rate:a.rate??'—',pay:a.payment||0}));
- if(d.transactions){TX=d.transactions.map(t=>({date:new Date(t.date),desc:t.description,amt:Math.abs(t.amount),...(c=>({cat:c||'Uncategorized',unc:!c}))(t.category),acct:t.account||'',who:pm(t.person)})).filter(t=>!isNaN(t.date)&&t.amt>0);custom=true}
+ if(d.transactions){TX=d.transactions.map(t=>({date:parseDate(t.date),desc:t.description,amt:Number(t.amount),...(c=>({cat:c||'Uncategorized',unc:!c}))(t.category),acct:t.account||'',who:pm(t.person)})).filter(t=>!isNaN(t.date)&&!isNaN(t.amt)&&t.amt!==0);custom=true}
  if(d.monthlyIncome)INC={Me:d.monthlyIncome.me||0,Husband:d.monthlyIncome.husband||0};
  who='All';render()}
-fetch('/api/finances',{credentials:'same-origin'}).then(r=>r.ok&&/json/.test(r.headers.get('content-type')||'')?r.json():null).then(d=>d&&applyFeed(d)).catch(()=>{});
+const getJSON=u=>fetch(u,{credentials:'same-origin'}).then(r=>r.ok&&/json/.test(r.headers.get('content-type')||'')?r.json():null).catch(()=>null);
+const loadFeed=()=>getJSON('/api/finances').then(d=>d&&applyFeed(d));
+// Server status (not part of the feed): Sync now, and logins that need attention.
+let ST=null;
+async function loadStatus(){
+ ST=await getJSON('/api/status');if(!ST)return;
+ const sb=document.getElementById('syncbtn'),al=document.getElementById('alert');
+ sb.hidden=!ST.linked;sb.disabled=ST.syncing;sb.textContent=ST.syncing?'Syncing…':'Sync now';
+ const msgs=[];
+ if(!ST.linked)msgs.push('No accounts linked yet. <a href="/accounts">Link your accounts</a> to see your real numbers.');
+ if(ST.needsLogin.length)msgs.push(`${ST.needsLogin.map(esc).join(', ')} need${ST.needsLogin.length===1?'s':''} you to log in again before ${ST.needsLogin.length===1?'it':'they'} can update. <a href="/accounts">Reconnect on the Accounts page</a>.`);
+ if(ST.errors.length)msgs.push(`The last update failed for ${ST.errors.map(esc).join(', ')}. <a href="/accounts">See Accounts</a>.`);
+ al.innerHTML=msgs.join('<br>');al.hidden=!msgs.length}
+document.getElementById('syncbtn').onclick=async()=>{
+ const sb=document.getElementById('syncbtn');if(!ST)return;sb.disabled=true;sb.textContent='Syncing…';
+ try{const r=await fetch('/api/sync',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRF-Token':ST.csrfToken},body:'{}'}).then(r=>r.json());
+  if(!r.started){alert(r.message||'Couldn’t start a sync.');}
+  for(let i=0;i<150;i++){await new Promise(z=>setTimeout(z,2000));const s=await getJSON('/api/sync');if(!s||!s.running)break}
+ }catch(e){alert('Sync failed: '+e.message)}
+ await loadFeed();await loadStatus()};
+loadFeed();loadStatus();
 render();
 </script>
 </body>
