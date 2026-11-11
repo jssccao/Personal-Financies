@@ -76,6 +76,147 @@ def plaid_check() -> None:
         typer.echo("OK: Plaid accepted the redirect address.")
 
 
+def _session():  # noqa: ANN202
+    from app.db import _sessionmaker
+
+    return _sessionmaker()()
+
+
+@app.command()
+def sync() -> None:
+    """Sync all linked logins now and re-run the cleaning rules."""
+    from app.plaid_client import get_plaid
+    from app.sync import SyncBusy, run_sync
+
+    with _session() as s:
+        try:
+            run = run_sync(s, get_plaid(), "cli")
+        except SyncBusy as e:
+            typer.echo(str(e))
+            raise typer.Exit(1) from None
+        typer.echo(run.summary)
+        if not run.ok:
+            raise typer.Exit(1)
+
+
+@app.command()
+def uncategorized(limit: int = typer.Option(40, help="How many merchants to list.")) -> None:
+    """List merchants that are counted as spending but have no category."""
+    from app.cleaning import uncategorized_merchants
+
+    with _session() as s:
+        rows = uncategorized_merchants(s)
+    if not rows:
+        typer.echo("Everything is categorized.")
+        return
+    typer.echo(f"{'Merchant':40} {'Count':>5} {'Total':>11}")
+    for r in rows[:limit]:
+        typer.echo(f"{r['merchant'][:40]:40} {r['count']:>5} {r['total']:>11,.2f}")
+    typer.echo("\nAssign one with:  finances add-rule \"MERCHANT\" CATEGORY")
+
+
+@app.command()
+def categories() -> None:
+    """List the categories."""
+    from sqlalchemy import select
+
+    from app.models import Category
+
+    with _session() as s:
+        for c in s.scalars(select(Category).order_by(Category.sort, Category.name)):
+            typer.echo(c.name)
+    typer.echo("Exclude   (special: leaves matching transactions out of spending)")
+
+
+@app.command()
+def rules() -> None:
+    """List the category rules, highest priority first."""
+    from sqlalchemy import select
+
+    from app.models import CategoryRule
+
+    with _session() as s:
+        rows = s.scalars(select(CategoryRule).order_by(CategoryRule.priority.desc(), CategoryRule.pattern)).all()
+    typer.echo(f"{'ID':>4} {'Pri':>4}  {'Pattern':36} Category")
+    for r in rows:
+        typer.echo(f"{r.id:>4} {r.priority:>4}  {r.pattern[:36]:36} {r.category}" + (f"  ({r.note})" if r.note else ""))
+
+
+@app.command("add-rule")
+def add_rule(
+    pattern: str = typer.Argument(..., help="Text to look for in the merchant name (case doesn't matter). Prefix re: for a regex."),
+    category: str = typer.Argument(..., help="A category name, or Exclude."),
+    priority: int = typer.Option(60, help="Higher wins when several rules match."),
+    note: str = typer.Option(None, help="Optional note."),
+) -> None:
+    """Add a rule (and the category, if new), then re-run the cleaning."""
+    from app.cleaning import EXCLUDE, reclassify
+    from app.models import Category, CategoryRule
+
+    with _session() as s:
+        if category != EXCLUDE and s.get(Category, category) is None:
+            existing = {c.name.lower(): c.name for c in s.query(Category)}
+            if category.lower() in existing:
+                category = existing[category.lower()]
+            else:
+                s.add(Category(name=category, sort=100))
+                typer.echo(f"New category: {category}")
+        s.add(CategoryRule(pattern=pattern.strip().lower() if not pattern.startswith("re:") else pattern.strip(),
+                           category=category, priority=priority, note=note))
+        s.flush()
+        changed = reclassify(s)
+        s.commit()
+    typer.echo(f"Rule added: '{pattern}' -> {category}. {changed} transaction(s) updated.")
+
+
+@app.command("delete-rule")
+def delete_rule(rule_id: int) -> None:
+    """Delete a rule by its ID (see `finances rules`)."""
+    from app.cleaning import reclassify
+    from app.models import CategoryRule
+
+    with _session() as s:
+        r = s.get(CategoryRule, rule_id)
+        if r is None:
+            typer.echo("No rule with that ID.")
+            raise typer.Exit(1)
+        s.delete(r)
+        s.flush()
+        changed = reclassify(s)
+        s.commit()
+    typer.echo(f"Deleted. {changed} transaction(s) updated.")
+
+
+@app.command()
+def reclassify() -> None:
+    """Re-run the cleaning rules on every transaction."""
+    from app.cleaning import reclassify as run
+
+    with _session() as s:
+        changed = run(s)
+        s.commit()
+    typer.echo(f"{changed} transaction(s) updated.")
+
+
+@app.command("sandbox-break-login")
+def sandbox_break_login() -> None:
+    """Sandbox only: make every linked login need a new bank login, to try Reconnect."""
+    from sqlalchemy import select
+
+    from app import linking
+    from app.config import get_settings
+    from app.models import PlaidItem
+    from app.plaid_client import get_plaid
+
+    if get_settings().plaid_env != "sandbox":
+        typer.echo("Only available in sandbox.")
+        raise typer.Exit(1)
+    with _session() as s:
+        for item in s.scalars(select(PlaidItem)):
+            get_plaid().sandbox_reset_login(linking.access_token(item))
+            typer.echo(f"{item.institution_name}: now needs a new login (shows after the next sync).")
+
+
 @app.command()
 def backup(keep: int = typer.Option(30, help="How many backups to keep.")) -> None:
     """Copy the database to BACKUP_DIR, keeping the newest backups."""

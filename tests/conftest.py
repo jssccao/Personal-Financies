@@ -25,6 +25,7 @@ def env(tmp_path, monkeypatch):
         "TOKEN_ENCRYPTION_KEY": Fernet.generate_key().decode(),
         "DATABASE_URL": f"sqlite:///{tmp_path}/data/test.db",
         "BACKUP_DIR": str(tmp_path / "backups"),
+        "SYNC_SCHEDULE": "false",
     }
     for k, v in values.items():
         monkeypatch.setenv(k, v)
@@ -40,6 +41,16 @@ def migrated(env):
 
     migrate()
     return env
+
+
+@pytest.fixture
+def plaid_env(migrated, monkeypatch):
+    from app import config
+
+    monkeypatch.setenv("PLAID_CLIENT_ID", "test-client")
+    monkeypatch.setenv("PLAID_SECRET", "test-secret")
+    config.get_settings.cache_clear()
+    return migrated
 
 
 @pytest.fixture

@@ -1,6 +1,7 @@
 """FastAPI application: security headers, login, the dashboard page."""
 
 import secrets
+from contextlib import asynccontextmanager
 from functools import lru_cache
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from app import redact
 from app.auth import AuthError, User, current_user
 from app.config import get_settings
 from app.routes import accounts
+from app.routes import sync as sync_routes
 from app.templating import templates
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -19,7 +21,19 @@ DASHBOARD = ROOT / "static" / "household-finances.html"
 def create_app() -> FastAPI:
     settings = get_settings()
     redact.install()
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):  # noqa: ANN202
+        stop = None
+        if settings.sync_schedule:
+            from app.sync import start_scheduler
+
+            stop = start_scheduler()
+        yield
+        if stop:
+            stop.set()
+
     app = FastAPI(
+        lifespan=lifespan,
         title="Household finances",
         docs_url=None if settings.is_production else "/docs",
         redoc_url=None,
@@ -61,6 +75,7 @@ def create_app() -> FastAPI:
         )
 
     app.include_router(accounts.router)
+    app.include_router(sync_routes.router)
 
     @app.get("/healthz", include_in_schema=False)
     def healthz() -> dict:

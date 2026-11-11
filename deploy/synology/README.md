@@ -299,6 +299,26 @@ he joins:
 
 4. Restart the app (`stop.sh`, then `run.sh`, as above).
 
+## Transactions and categories
+
+Transactions sync daily at 5 AM (NAS time) and whenever you press **Sync now**
+on the Accounts page. These commands help with categories. `F` below stands for
+`sudo -u finances /volume1/finances/app/deploy/synology/finances.sh`.
+
+| What | Command |
+|---|---|
+| Merchants with no category, biggest first | `F uncategorized` |
+| Give a merchant a category (creates a rule) | `F add-rule "blue bottle" Dining` |
+| Leave a merchant out of spending | `F add-rule "venmo" Exclude` |
+| List rules / categories | `F rules` / `F categories` |
+| Delete a rule | `F delete-rule 12` |
+| Sync now from SSH | `F sync` |
+| Check Plaid keys and redirect address | `F plaid-check` |
+| Sandbox only: make logins need a new bank login (to try Reconnect) | `F sandbox-break-login` |
+
+A rule's pattern matches anywhere in the merchant name, ignoring case. Higher
+`--priority` wins (default 60; the built-in rules use 50–100).
+
 ## Restoring a backup
 
 1. Stop the app (`stop.sh` above).

@@ -57,7 +57,27 @@ class FakePlaid:
             return 200, {"item": {"item_id": item["item_id"], "institution_id": item["institution_id"]}}
         if path == "/accounts/get":
             return 200, {"accounts": item["accounts"]}
+        if path == "/transactions/sync":
+            pages = item.setdefault("sync_pages", [])
+            i = int(body.get("cursor") or 0)
+            if item.get("mutate_once"):
+                item["mutate_once"] = False
+                return self.error(400, "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION", "TRANSACTIONS_ERROR")
+            if item.get("no_transactions"):
+                return self.error(400, "PRODUCTS_NOT_SUPPORTED", "ITEM_ERROR")
+            if i >= len(pages):
+                return 200, {"added": [], "modified": [], "removed": [], "next_cursor": str(i), "has_more": False}
+            page = pages[i]
+            return 200, {"added": page.get("added", []), "modified": page.get("modified", []),
+                         "removed": page.get("removed", []), "next_cursor": str(i + 1), "has_more": i + 1 < len(pages)}
         if path == "/item/remove":
             del self.items[body["access_token"]]
             return 200, {}
         return 404, {}
+
+
+def txn(tid, account_id, amount, name, date="2026-10-14", merchant=None, primary=None, detailed=None, pending=False):
+    return {"transaction_id": tid, "account_id": account_id, "amount": amount, "name": name, "merchant_name": merchant,
+            "date": date, "authorized_date": None, "iso_currency_code": "USD", "pending": pending,
+            "payment_channel": "online",
+            "personal_finance_category": {"primary": primary, "detailed": detailed} if primary else None}

@@ -39,6 +39,10 @@ class Settings(BaseSettings):
     # added under "Allowed redirect URIs" in the Plaid dashboard.
     plaid_redirect_uri: str | None = None
 
+    # Daily automatic sync (NAS local time). Turn off with SYNC_SCHEDULE=false.
+    sync_schedule: bool = True
+    sync_hour: int = Field(default=5, ge=0, le=23)
+
     @model_validator(mode="after")
     def _check(self) -> "Settings":
         self.me_email = self.me_email.strip().lower()

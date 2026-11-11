@@ -8,6 +8,15 @@
 <div class="banner">Sandbox mode: these are Plaid's test banks, not real accounts. Pick any bank and log in with username <b>user_good</b>, password <b>pass_good</b>. If asked for a code, use <b>1234</b>.</div>
 {% endif %}
 
+{% if items %}
+<div class="card">
+ <div class="row" style="border:0;padding:0">
+  <div><h2>Sync</h2><span class="mute" id="syncinfo">{% if last_sync %}Last sync {{ last_sync.started_at|localtime }}: {{ last_sync.summary or "running…" }}{% else %}Not synced yet. Syncs run daily at {{ settings.sync_hour }}:00 (NAS time).{% endif %}</span></div>
+  <button class="btn primary" id="syncnow">Sync now</button>
+ </div>
+</div>
+{% endif %}
+
 <div class="card">
  <h2>Link an account</h2>
  <p class="mute">Each of you links your own logins. A login you link is marked as yours; you can change any account to Joint below.</p>
@@ -23,7 +32,7 @@
  <div class="row" style="border:0;padding-top:0">
   <div>
    <h2>{{ item.institution_name }}</h2>
-   <span class="mute">Linked by {{ labels[item.linked_by] }}{% if item.last_synced_at %} · synced {{ item.last_synced_at.strftime("%b %-d, %-I:%M %p") }}{% endif %}</span>
+   <span class="mute">Linked by {{ labels[item.linked_by] }}{% if item.last_synced_at %} · synced {{ item.last_synced_at|localtime }}{% endif %}</span>
   </div>
   <div class="actions">
    {% if item.status == "ok" %}<span class="badge ok">Connected</span>
@@ -73,6 +82,11 @@ document.querySelectorAll('[data-refresh]').forEach(b=>b.onclick=async()=>{busy(
 document.querySelectorAll('[data-remove]').forEach(b=>b.onclick=async()=>{
  if(!confirm(`Remove ${b.dataset.name}? Plaid's access to it is cancelled and its accounts and transactions are deleted here. You can link it again later.`))return;
  busy(b,true);try{await api('/api/items/'+b.dataset.remove+'/remove');sessionStorage.setItem('linkResult','Removed.');location.reload()}catch(e){toast(e.message);busy(b,false)}});
+const sn=document.getElementById('syncnow');
+async function pollSync(){const r=await fetch('/api/sync',{credentials:'same-origin'}).then(r=>r.json());
+ if(r.running){document.getElementById('syncinfo').textContent='Syncing…';setTimeout(pollSync,2000)}
+ else{sessionStorage.setItem('linkResult',r.last&&r.last.summary?'Sync finished: '+r.last.summary:'Sync finished.');location.reload()}}
+if(sn)sn.onclick=async()=>{busy(sn,true);try{const r=await api('/api/sync');if(r.started){toast('Sync started…');setTimeout(pollSync,1500)}else{toast(r.message);busy(sn,false)}}catch(e){toast(e.message);busy(sn,false)}};
 document.querySelectorAll('[data-account]').forEach(row=>{const id=row.dataset.account;
  row.querySelector('[data-owner]').onchange=async e=>{try{await api('/api/accounts/'+id,{owner:e.target.value});toast('Saved.')}catch(x){toast(x.message)}};
  row.querySelector('[data-hidden]').onchange=async e=>{try{await api('/api/accounts/'+id,{hidden:e.target.checked});toast('Saved.')}catch(x){toast(x.message)}}});

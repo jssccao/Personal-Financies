@@ -10,16 +10,6 @@ from tests.fake_plaid import FakePlaid
 
 
 @pytest.fixture
-def plaid_env(migrated, monkeypatch):
-    from app import config
-
-    monkeypatch.setenv("PLAID_CLIENT_ID", "test-client")
-    monkeypatch.setenv("PLAID_SECRET", "test-secret")
-    config.get_settings.cache_clear()
-    return migrated
-
-
-@pytest.fixture
 def fake():
     return FakePlaid()
 

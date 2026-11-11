@@ -1,8 +1,9 @@
 """Database tables. Change these only together with a new Alembic migration."""
 
+import datetime as dt
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, Float, ForeignKey, String, Text
+from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -58,6 +59,7 @@ class Account(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
     item: Mapped[PlaidItem] = relationship(back_populates="accounts")
+    transactions: Mapped[list["Transaction"]] = relationship(back_populates="account", cascade="all, delete-orphan")
 
 
 class Setting(Base):
@@ -68,3 +70,78 @@ class Setting(Base):
     key: Mapped[str] = mapped_column(String(50), primary_key=True)
     value: Mapped[str] = mapped_column(Text)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class Transaction(Base):
+    """A transaction as Plaid reports it, plus our cleaning results.
+
+    `amount` keeps Plaid's sign: positive = money out (a purchase), negative =
+    money in (a refund, credit or deposit). That is also the feed's convention
+    for spending.
+    """
+
+    __tablename__ = "transactions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), index=True)
+    plaid_transaction_id: Mapped[str] = mapped_column(String(100), unique=True)
+    date: Mapped[dt.date] = mapped_column(Date, index=True)
+    authorized_date: Mapped[dt.date | None] = mapped_column(Date)
+    amount: Mapped[float] = mapped_column(Float)
+    iso_currency_code: Mapped[str | None] = mapped_column(String(3))
+    name: Mapped[str] = mapped_column(String(300))  # raw description from the bank
+    merchant_name: Mapped[str | None] = mapped_column(String(200))  # Plaid's merchant name, if any
+    merchant: Mapped[str] = mapped_column(String(200))  # cleaned name shown on the dashboard
+    pfc_primary: Mapped[str | None] = mapped_column(String(60))  # Plaid personal finance category
+    pfc_detailed: Mapped[str | None] = mapped_column(String(100))
+    payment_channel: Mapped[str | None] = mapped_column(String(20))
+    pending: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    # Cleaning results (recomputed whenever rules change or a sync runs)
+    category: Mapped[str] = mapped_column(String(50), default="Uncategorized")
+    category_source: Mapped[str] = mapped_column(String(10), default="none")  # rule, plaid, none
+    rule_id: Mapped[int | None] = mapped_column(ForeignKey("category_rules.id", ondelete="SET NULL"))
+    excluded: Mapped[bool] = mapped_column(Boolean, default=False)
+    exclude_reason: Mapped[str | None] = mapped_column(String(40))
+    transfer_pair_id: Mapped[int | None] = mapped_column(Integer)
+
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    account: Mapped[Account] = relationship(back_populates="transactions")
+
+
+class Category(Base):
+    __tablename__ = "categories"
+
+    name: Mapped[str] = mapped_column(String(50), primary_key=True)
+    sort: Mapped[int] = mapped_column(Integer, default=100)
+
+
+class CategoryRule(Base):
+    """Merchant pattern -> category. Higher priority wins; ties go to the longer pattern.
+
+    `pattern` is matched case-insensitively as a substring of the cleaned
+    merchant, Plaid's merchant name and the raw description. Prefix it with
+    `re:` for a regular expression. Category `Exclude` leaves matches out of
+    spending.
+    """
+
+    __tablename__ = "category_rules"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    pattern: Mapped[str] = mapped_column(String(200))
+    category: Mapped[str] = mapped_column(String(50))
+    priority: Mapped[int] = mapped_column(Integer, default=50)
+    note: Mapped[str | None] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SyncRun(Base):
+    __tablename__ = "sync_runs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    trigger: Mapped[str] = mapped_column(String(20))  # schedule, manual, cli
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ok: Mapped[bool | None] = mapped_column(Boolean)
+    summary: Mapped[str | None] = mapped_column(Text)  # redacted

@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from app import linking
+from app import linking, sync
 from app.auth import User, current_user, require_csrf
 from app.config import Settings, get_settings
 from app.db import get_session
@@ -49,6 +49,7 @@ def accounts_page(
             "items": items,
             "settings": settings,
             "nonce": request.state.nonce,
+            "last_sync": sync.last_run(session),
             "labels": {"me": settings.me_name, "husband": settings.husband_name, "joint": "Joint"},
         },
     )

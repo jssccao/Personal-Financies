@@ -137,6 +137,12 @@ class PlaidClient:
     def get_accounts(self, access_token: str) -> list[dict]:
         return self.call("/accounts/get", {"access_token": access_token})["accounts"]
 
+    def transactions_sync(self, access_token: str, cursor: str | None, count: int = 500) -> dict:
+        body: dict[str, Any] = {"access_token": access_token, "count": count}
+        if cursor:
+            body["cursor"] = cursor
+        return self.call("/transactions/sync", body)
+
     def remove_item(self, access_token: str) -> None:
         self.call("/item/remove", {"access_token": access_token})
 
