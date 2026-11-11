@@ -48,7 +48,7 @@
  {% endif %}
  {% for a in item.accounts|sort(attribute="name") %}
  <div class="row" data-account="{{ a.id }}">
-  <span>{{ a.name }}{% if a.mask %} ••{{ a.mask }}{% endif %}<br><span class="mute">{{ (a.subtype or a.type)|replace("_"," ") }}{% if a.current_balance is not none %} · {{ "${:,.2f}".format(a.current_balance) }}{% if a.type in ("credit","loan") %} owed{% endif %}{% endif %}</span></span>
+  <span>{{ a.name }}{% if a.mask %} ••{{ a.mask }}{% endif %}<br><span class="mute">{{ (a.subtype or a.type)|replace("_"," ") }}{% if a.current_balance is not none %} · {{ "${:,.2f}".format(a.current_balance) }}{% if a.type in ("credit","loan") %} owed{% endif %}{% endif %}{% if a.rate is not none %} · {{ "%g"|format(a.rate) }}%{% endif %}{% if a.payment %} · {{ "${:,.0f}".format(a.payment) }}/mo{% if a.type == "credit" %} min{% endif %}{% endif %}{% if a.type in ("investment","brokerage") and allocation(a) %} · {% for k, v in allocation(a).items() %}{{ k }} {{ "%.0f"|format(v*100) }}%{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}</span></span>
   <span class="actions">
    <select aria-label="Owner of {{ a.name }}" data-owner>
     {% for k in ["me","husband","joint"] %}<option value="{{ k }}" {% if a.owner == k %}selected{% endif %}>{{ labels[k] }}</option>{% endfor %}

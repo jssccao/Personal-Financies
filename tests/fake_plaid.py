@@ -70,6 +70,12 @@ class FakePlaid:
             page = pages[i]
             return 200, {"added": page.get("added", []), "modified": page.get("modified", []),
                          "removed": page.get("removed", []), "next_cursor": str(i + 1), "has_more": i + 1 < len(pages)}
+        if path == "/liabilities/get":
+            if item.get("no_liabilities"):
+                return self.error(400, "PRODUCTS_NOT_SUPPORTED", "ITEM_ERROR")
+            return 200, {"liabilities": item.get("liabilities", {"credit": [], "mortgage": [], "student": []})}
+        if path == "/investments/holdings/get":
+            return 200, item.get("holdings", {"holdings": [], "securities": []})
         if path == "/item/remove":
             del self.items[body["access_token"]]
             return 200, {}

@@ -56,10 +56,38 @@ class Account(Base):
     current_balance: Mapped[float | None] = mapped_column(Float)
     available_balance: Mapped[float | None] = mapped_column(Float)
     iso_currency_code: Mapped[str | None] = mapped_column(String(3))
+    # Liabilities (credit cards, mortgage, other loans), from Plaid Liabilities
+    rate: Mapped[float | None] = mapped_column(Float)  # % per year (purchase APR for cards)
+    payment: Mapped[float | None] = mapped_column(Float)  # monthly payment (minimum payment for cards)
+    original_balance: Mapped[float | None] = mapped_column(Float)  # loans: amount originally borrowed
+    next_payment_due: Mapped[dt.date | None] = mapped_column(Date)
+    liabilities_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    holdings_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
     item: Mapped[PlaidItem] = relationship(back_populates="accounts")
     transactions: Mapped[list["Transaction"]] = relationship(back_populates="account", cascade="all, delete-orphan")
+    holdings: Mapped[list["Holding"]] = relationship(back_populates="account", cascade="all, delete-orphan")
+
+
+class Holding(Base):
+    """One position in an investment account (replaced on every sync)."""
+
+    __tablename__ = "holdings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), index=True)
+    security_id: Mapped[str] = mapped_column(String(100))
+    name: Mapped[str] = mapped_column(String(200))
+    ticker: Mapped[str | None] = mapped_column(String(30))
+    security_type: Mapped[str | None] = mapped_column(String(40))  # Plaid: equity, etf, mutual fund, fixed income, cash...
+    security_subtype: Mapped[str | None] = mapped_column(String(60))
+    quantity: Mapped[float | None] = mapped_column(Float)
+    value: Mapped[float] = mapped_column(Float)
+    # Share of this holding in each asset class, e.g. {"Stocks": 0.9, "Bonds": 0.1}, as JSON
+    asset_classes: Mapped[str] = mapped_column(Text)
+
+    account: Mapped[Account] = relationship(back_populates="holdings")
 
 
 class Setting(Base):

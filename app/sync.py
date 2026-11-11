@@ -16,7 +16,7 @@ from pathlib import Path
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app import cleaning, linking
+from app import cleaning, investments, linking
 from app.config import get_settings
 from app.models import Account, PlaidItem, SyncRun, Transaction
 from app.plaid_client import PlaidClient, PlaidError, get_plaid
@@ -24,8 +24,11 @@ from app.redact import redact
 
 log = logging.getLogger(__name__)
 
-# The login doesn't have Transactions (e.g. an investment-only login): skip quietly.
-NO_TRANSACTIONS = {"PRODUCTS_NOT_SUPPORTED", "PRODUCT_NOT_ENABLED", "PRODUCT_NOT_READY", "NO_INVESTMENT_ACCOUNTS"}
+# The login doesn't have (or doesn't support) this product: skip quietly.
+NO_PRODUCT = {
+    "PRODUCTS_NOT_SUPPORTED", "PRODUCT_NOT_ENABLED", "PRODUCT_NOT_READY", "NO_INVESTMENT_ACCOUNTS",
+    "NO_INVESTMENT_AUTH_ACCOUNTS", "NO_LIABILITY_ACCOUNTS", "ADDITIONAL_CONSENT_REQUIRED",
+}
 MIN_SECONDS_BETWEEN_MANUAL = 60
 
 
@@ -82,13 +85,36 @@ def _apply(session: Session, accounts: dict[str, Account], t: dict) -> bool:
 
 
 def sync_item(session: Session, plaid: PlaidClient, item: PlaidItem) -> dict:
-    """Sync one login. Returns counts. Raises PlaidError (already recorded on the item)."""
+    """Sync one login: balances, transactions, holdings, liabilities. Returns counts.
+    Raises PlaidError (already recorded on the item) if the login can't be read."""
     token = linking.access_token(item)
-    stats = {"added": 0, "modified": 0, "removed": 0}
 
     # Balances and new accounts first, so new transactions have an account to go to.
     linking.refresh_accounts(session, plaid, item)
+    stats = _sync_transactions(session, plaid, item, token)
+    stats["holdings"] = _sync_holdings(session, plaid, item, token)
+    stats["liabilities"] = _sync_liabilities(plaid, item, token)
 
+    item.last_synced_at = datetime.now(timezone.utc)
+    item.status = "ok"
+    item.last_error = None
+    return stats
+
+
+def _optional(fn, item: PlaidItem):  # noqa: ANN001, ANN202
+    """Run a Plaid call for a product the login may not have; None if it doesn't."""
+    try:
+        return fn()
+    except PlaidError as e:
+        if e.error_code in NO_PRODUCT:
+            log.info("%s: %s, skipped", item.institution_name, e.error_code)
+            return None
+        linking.record_error(item, e)
+        raise
+
+
+def _sync_transactions(session: Session, plaid: PlaidClient, item: PlaidItem, token: str) -> dict:
+    stats = {"added": 0, "modified": 0, "removed": 0}
     start = item.transactions_cursor
     for restart in range(3):
         cursor, added, modified, removed = start, [], [], []
@@ -105,9 +131,8 @@ def sync_item(session: Session, plaid: PlaidClient, item: PlaidItem) -> dict:
         except PlaidError as e:
             if e.error_code == "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION" and restart < 2:
                 continue  # Plaid's data changed mid-way: start this login over
-            if e.error_code in NO_TRANSACTIONS:
-                item.last_synced_at = datetime.now(timezone.utc)
-                return stats
+            if e.error_code in NO_PRODUCT:
+                return stats  # e.g. an investment-only login
             linking.record_error(item, e)
             raise
 
@@ -119,12 +144,23 @@ def sync_item(session: Session, plaid: PlaidClient, item: PlaidItem) -> dict:
         stats["added"] += _apply(session, accounts, t)
     for t in modified:
         stats["modified"] += _apply(session, accounts, t)
-
     item.transactions_cursor = cursor
-    item.last_synced_at = datetime.now(timezone.utc)
-    item.status = "ok"
-    item.last_error = None
     return stats
+
+
+def _sync_holdings(session: Session, plaid: PlaidClient, item: PlaidItem, token: str) -> int:
+    # Only ask when the login has investment accounts (asking can add the product to the login).
+    if not any(a.type in ("investment", "brokerage") for a in item.accounts):
+        return 0
+    data = _optional(lambda: plaid.investments_holdings(token), item)
+    return investments.apply_holdings(session, item, data) if data else 0
+
+
+def _sync_liabilities(plaid: PlaidClient, item: PlaidItem, token: str) -> int:
+    if not any(a.type in ("credit", "loan") for a in item.accounts):
+        return 0
+    data = _optional(lambda: plaid.liabilities(token), item)
+    return investments.apply_liabilities(item, data) if data else 0
 
 
 def run_sync(session: Session, plaid: PlaidClient, trigger: str) -> SyncRun:
@@ -133,7 +169,7 @@ def run_sync(session: Session, plaid: PlaidClient, trigger: str) -> SyncRun:
         run = SyncRun(trigger=trigger)
         session.add(run)
         session.commit()
-        totals = {"added": 0, "modified": 0, "removed": 0}
+        totals = {"added": 0, "modified": 0, "removed": 0, "holdings": 0, "liabilities": 0}
         problems = []
         items = session.scalars(select(PlaidItem).order_by(PlaidItem.id)).all()
         for item in items:
@@ -157,7 +193,8 @@ def run_sync(session: Session, plaid: PlaidClient, trigger: str) -> SyncRun:
         run.ok = not problems
         run.summary = redact(
             f"{len(items)} login{'s' if len(items) != 1 else ''}: {totals['added']} new, {totals['modified']} changed, "
-            f"{totals['removed']} removed, {changed} recategorized."
+            f"{totals['removed']} removed, {changed} recategorized; {totals['holdings']} holdings, "
+            f"{totals['liabilities']} loans/cards updated."
             + (" Problems: " + "; ".join(problems) + "." if problems else "")
         )
         session.commit()

@@ -132,6 +132,31 @@ def summary() -> None:
         for item in s.scalars(select(PlaidItem).order_by(PlaidItem.id)):
             n = s.query(Transaction).join(Account).filter(Account.item_id == item.id).count()
             typer.echo(f"  {item.institution_name}: {len(item.accounts)} accounts, {n} transactions, status {item.status}")
+        from app.investments import allocation
+
+        accts = s.scalars(select(Account).where(Account.hidden.is_(False)).order_by(Account.type, Account.name)).all()
+        inv = [a for a in accts if a.type in ("investment", "brokerage")]
+        if inv:
+            typer.echo("\nInvestments:")
+            for a in inv:
+                mix = allocation(a)
+                mix_s = ", ".join(f"{k} {v:.0%}" for k, v in mix.items()) if mix else "no holdings reported"
+                typer.echo(f"  {a.name[:30]:30} {a.current_balance or 0:>14,.2f}  {len(a.holdings)} holdings: {mix_s}")
+        debts = [a for a in accts if a.type in ("credit", "loan")]
+        if debts:
+            typer.echo("\nCards and loans:")
+            for a in debts:
+                bits = []
+                if a.rate is not None:
+                    bits.append(f"{a.rate:g}%")
+                if a.payment:
+                    bits.append(f"{'min ' if a.type == 'credit' else ''}{a.payment:,.2f}/mo")
+                if a.original_balance:
+                    bits.append(f"originally {a.original_balance:,.0f}")
+                if a.next_payment_due:
+                    bits.append(f"due {a.next_payment_due}")
+                typer.echo(f"  {a.name[:30]:30} {-(a.current_balance or 0):>14,.2f}  {', '.join(bits) or 'no details from Plaid'}")
+
         txns = s.scalars(select(Transaction).join(Account).where(Account.hidden.is_(False))).all()
         if not txns:
             typer.echo("No transactions stored yet. Try Sync now in a minute; Plaid may still be preparing them.")
