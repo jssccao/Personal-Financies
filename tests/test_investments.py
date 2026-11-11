@@ -126,5 +126,7 @@ def test_summary_and_page_show_investments_and_loans(web, fake, plaid):  # noqa:
     do_sync(plaid)
     out = CliRunner().invoke(cli.app, ["summary"]).output
     assert "Roth IRA" in out and "Stocks 67%" in out and "6.1%" in out and "originally 480,000" in out
+    out = CliRunner().invoke(cli.app, ["holdings"]).output
+    assert "Vanguard Total Bond Market Index Fund" in out and "Bonds 100%" in out
     page = web.get("/accounts", headers=as_(ME)).text
     assert "Stocks 67%, Bonds 27%, Cash 7%" in page and "22.24%" in page and "$2,910/mo" in page

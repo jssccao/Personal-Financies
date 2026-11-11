@@ -140,7 +140,7 @@ def summary() -> None:
             typer.echo("\nInvestments:")
             for a in inv:
                 mix = allocation(a)
-                mix_s = ", ".join(f"{k} {v:.0%}" for k, v in mix.items()) if mix else "no holdings reported"
+                mix_s = ", ".join(f"{k} {'<1%' if v < 0.005 else f'{v:.0%}'}" for k, v in mix.items()) if mix else "no holdings reported"
                 typer.echo(f"  {a.name[:30]:30} {a.current_balance or 0:>14,.2f}  {len(a.holdings)} holdings: {mix_s}")
         debts = [a for a in accts if a.type in ("credit", "loan")]
         if debts:
@@ -190,6 +190,30 @@ def summary() -> None:
         pend = sum(1 for t in txns if t.pending)
         if pend:
             typer.echo(f"  {'pending (shown once posted)':26}{pend:>6}")
+
+
+@app.command()
+def holdings() -> None:
+    """Every investment holding and how it was classified (Stocks/Bonds/Cash/Other)."""
+    import json
+
+    from sqlalchemy import select
+
+    from app.models import Account, Holding
+
+    with _session() as s:
+        rows = s.scalars(select(Holding).join(Account).order_by(Account.name, Holding.value.desc())).all()
+        if not rows:
+            typer.echo("No holdings stored. Run a sync first.")
+            return
+        current = None
+        for h in rows:
+            if h.account.name != current:
+                current = h.account.name
+                typer.echo(f"\n{current}")
+            classes = ", ".join(f"{k} {v:.0%}" for k, v in json.loads(h.asset_classes).items())
+            typer.echo(f"  {h.name[:40]:40} {(h.security_type or '-')[:14]:14} {h.value:>12,.2f}  {classes}")
+    typer.echo("\nIf a fund is classified wrongly, tell whoever maintains this app; the rules are in app/investments.py.")
 
 
 @app.command()
