@@ -310,6 +310,7 @@ on the Accounts page. These commands help with categories. `F` below stands for
 | Merchants with no category, biggest first | `F uncategorized` |
 | Give a merchant a category (creates a rule) | `F add-rule "blue bottle" Dining` |
 | Leave a merchant out of spending | `F add-rule "venmo" Exclude` |
+| What is stored: counts, spending by category, what was left out | `F summary` |
 | List rules / categories | `F rules` / `F categories` |
 | Delete a rule | `F delete-rule 12` |
 | Sync now from SSH | `F sync` |

@@ -116,6 +116,58 @@ def uncategorized(limit: int = typer.Option(40, help="How many merchants to list
 
 
 @app.command()
+def summary() -> None:
+    """What's stored: transactions per login, spending by category for the
+    last two months, and what was left out of spending and why."""
+    from collections import Counter, defaultdict
+    from datetime import date
+
+    from sqlalchemy import select
+
+    from app.models import Account, PlaidItem, SyncRun, Transaction
+
+    with _session() as s:
+        last = s.scalar(select(SyncRun).order_by(SyncRun.id.desc()).limit(1))
+        typer.echo(f"Last sync: {last.started_at:%Y-%m-%d %H:%M} UTC, {last.summary}" if last else "Never synced.")
+        for item in s.scalars(select(PlaidItem).order_by(PlaidItem.id)):
+            n = s.query(Transaction).join(Account).filter(Account.item_id == item.id).count()
+            typer.echo(f"  {item.institution_name}: {len(item.accounts)} accounts, {n} transactions, status {item.status}")
+        txns = s.scalars(select(Transaction).join(Account).where(Account.hidden.is_(False))).all()
+        if not txns:
+            typer.echo("No transactions stored yet. Try Sync now in a minute; Plaid may still be preparing them.")
+            return
+        first, last_d = min(t.date for t in txns), max(t.date for t in txns)
+        typer.echo(f"{len(txns)} transactions from {first} to {last_d}.")
+
+        today = date.today()
+        months = []
+        y, m = today.year, today.month
+        for _ in range(2):
+            m -= 1
+            if m == 0:
+                y, m = y - 1, 12
+            months.append((y, m))
+        by = defaultdict(lambda: defaultdict(float))
+        for t in txns:
+            if not t.excluded and not t.pending and (t.date.year, t.date.month) in months:
+                by[t.category][(t.date.year, t.date.month)] += t.amount
+        hdr = "".join(f"{date(y, m, 1):%b %Y}".rjust(12) for y, m in reversed(months))
+        typer.echo(f"\nSpending by category{hdr}")
+        for cat in sorted(by, key=lambda c: -sum(by[c].values())):
+            typer.echo(f"  {cat:24}" + "".join(f"{by[cat].get(k, 0):>12,.2f}" for k in reversed(months)))
+        totals = "".join(f"{sum(by[c].get(k, 0) for c in by):>12,.2f}" for k in reversed(months))
+        typer.echo(f"  {'Total':24}{totals}")
+
+        reasons = Counter(t.exclude_reason for t in txns if t.excluded)
+        typer.echo("\nLeft out of spending (all dates):")
+        for r, n in reasons.most_common():
+            typer.echo(f"  {r:26}{n:>6}")
+        pend = sum(1 for t in txns if t.pending)
+        if pend:
+            typer.echo(f"  {'pending (shown once posted)':26}{pend:>6}")
+
+
+@app.command()
 def categories() -> None:
     """List the categories."""
     from sqlalchemy import select

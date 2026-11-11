@@ -177,3 +177,21 @@ def test_next_run_time():
 
     assert seconds_until(5, datetime(2026, 11, 11, 4, 0)) == 3600
     assert seconds_until(5, datetime(2026, 11, 11, 6, 0)) == 23 * 3600
+
+
+def test_cli_summary(web, fake, plaid):
+    from datetime import date
+
+    from app import cli
+
+    assert "No transactions" in CliRunner().invoke(cli.app, ["summary"]).output
+    link(web, ME)
+    st = item_state(fake)
+    cc = st["accounts"][1]["account_id"]
+    m = date.today().replace(day=1)
+    prev = (m.replace(day=1) - __import__("datetime").timedelta(days=1)).replace(day=10).isoformat()
+    st["sync_pages"] = [{"added": [txn("t1", cc, 84.12, "TRADER JOE S", date=prev, primary="FOOD_AND_DRINK", detailed="FOOD_AND_DRINK_GROCERIES"),
+                                   txn("t2", cc, -500.0, "AUTOMATIC PAYMENT - THANK YOU", date=prev)]}]
+    do_sync(plaid)
+    out = CliRunner().invoke(cli.app, ["summary"]).output
+    assert "2 transactions" in out and "Groceries" in out and "84.12" in out and "card payment" in out
