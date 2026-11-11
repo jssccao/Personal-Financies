@@ -8,23 +8,34 @@ wait for Plaid. `F` below means
 
 In the Plaid dashboard (dashboard.plaid.com):
 
-- [ ] **Plan.** New US accounts get the free **Trial plan**, which gives real
-      (Production) access for **up to 10 linked logins** ("Items"). **Removing
-      a login doesn't free its slot.** If you need more than 10, you'll need
-      a paid Production plan. Read the cost per login per month on Plaid's
-      pricing page before applying.
+- [ ] **Plan.** Check which free plan your dashboard shows:
+  - **Trial plan** (teams created from April 15, 2026): free real (Production)
+    access for **up to 10 linked logins** ("Items"). **Removing a login
+    doesn't free its slot.** No expiry is stated.
+  - **Limited Production** (older teams): reportedly capped at about 200 API
+    calls per product, and **no Chase, Bank of America or Wells Fargo**
+    without full Production. Daily syncing would outgrow it, so you'd need a
+    paid Production plan.
+- [ ] **Don't submit a Production application** if you want to stay on the
+      Trial plan. Once you submit one you can't go back to Trial. Upgrading
+      starts billing for Investments and Liabilities, and keeps only the
+      products you request in that form. Only do it if you decide on a paid
+      plan (for example, for more than 10 logins). Read the cost per login per
+      month on Plaid's pricing page first.
 - [ ] **Products.** Confirm your plan includes **Transactions**,
-      **Investments** and **Liabilities**. (Plaid's help articles disagree on
-      what the Trial includes, so trust what your dashboard shows.)
+      **Investments** and **Liabilities**. The Trial bundle includes all three
+      (plus Balance, Auth, Identity, Assets and Statements), but trust what
+      your dashboard shows.
   - Without **Liabilities**: enter the mortgage's balance, rate, payment and
     original balance in **Settings**. The dashboard uses those instead.
   - Without **Investments**: investment balances still show, but every
     account's mix shows as "Other".
-- [ ] **Profile.** Complete whatever the dashboard asks for before Production
-      (company or app profile, possibly a security questionnaire). If asked
-      what the app is: a private, read-only household finance tool for two
-      people, self-hosted, no data shared with anyone. The app name you enter
-      is what Plaid's window and your banks show.
+- [ ] **App name.** If the dashboard asks for an app or company profile to use
+      real data on your plan, fill it in. Describe the app as a private,
+      read-only household finance tool for two people, self-hosted, no data
+      shared with anyone. The app name you enter is what Plaid's window and
+      your banks show. (This is not the same as a Production application;
+      see above.)
 - [ ] **OAuth banks.** Chase, Bank of America, Capital One, US Bank, Citi, Amex,
       Fidelity and others log you in on their own site. In the dashboard's
       OAuth institutions page, check that each of your banks is enabled. Some
