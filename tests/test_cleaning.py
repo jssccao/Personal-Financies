@@ -22,7 +22,8 @@ def rules(extra=()):
 
 
 ACCTS = {k: Account(id=i, type=k, name=k) for i, k in enumerate(["depository", "credit", "investment", "loan"], 1)}
-ACCTS["savings"] = Account(id=9, type="depository", name="savings")
+ACCTS["savings"] = Account(id=9, type="depository", subtype="savings", name="savings")
+ACCTS["cd"] = Account(id=10, type="depository", subtype="cd", name="cd")
 _ids = iter(range(1, 10_000))
 
 
@@ -86,6 +87,10 @@ def test_transfer_between_own_accounts_excluded():
     into = T("savings", -1000.0, "ONLINE TRANSFER FROM CHECKING", "TRANSFER_IN", "TRANSFER_IN_ACCOUNT_TRANSFER", day=15)
     a, b = run(out, into)
     assert (a.excluded, a.reason, b.excluded) == (True, "transfer", True)
+    # Between two checking accounts as well
+    ACCTS["checking2"] = Account(id=11, type="depository", subtype="checking", name="checking2")
+    c, d = run(T("depository", 300.0, "TRANSFER TO CHK 5678"), T("checking2", -300.0, "TRANSFER FROM CHK 1234"))
+    assert c.excluded and d.excluded and c.reason == "transfer"
 
 
 def test_transfer_to_someone_else_stays_for_review():
@@ -188,3 +193,23 @@ def test_exclude_and_regex_rules():
     t = T("depository", 30.0, "VENMO PAYMENT 1023", "TRANSFER_OUT", "TRANSFER_OUT_ACCOUNT_TRANSFER")
     r = classify(t, sorted([ex, *rules()], key=lambda r: -r.priority), None)
     assert r.excluded and r.reason == "rule"
+
+
+# -- odd data seen in Plaid's sandbox (and some banks) --------------------------------
+
+@pytest.mark.parametrize("acct,amount,name,primary,detailed,reason", [
+    ("depository", 5850.0, "ACH Electronic CreditGUSTO PAY 123456", "TRANSFER_OUT", "TRANSFER_OUT_OTHER_TRANSFER_OUT", "income"),
+    ("depository", -5850.0, "ACH Electronic CreditGUSTO PAY 123456", None, None, "income"),
+    ("credit", 2078.5, "AUTOMATIC PAYMENT - THANK", "TRANSFER_OUT", "TRANSFER_OUT_OTHER_TRANSFER_OUT", "card payment"),
+    ("depository", 2078.5, "AUTOMATIC PAYMENT - THANK", None, None, "card payment"),
+    ("cd", 1000.0, "CD DEPOSIT .INITIAL.", "TRANSFER_OUT", "TRANSFER_OUT_OTHER_TRANSFER_OUT", "savings account"),
+    ("savings", -4.22, "INTRST PYMNT", "INCOME", "INCOME_INTEREST_EARNED", "savings account"),
+])
+def test_never_spending_whatever_the_sign(acct, amount, name, primary, detailed, reason):
+    (r,) = run(T(acct, amount, name, primary, detailed))
+    assert (r.excluded, r.reason) == (True, reason)
+
+
+def test_weak_payment_words_alone_do_not_exclude_real_bills():
+    (r,) = run(T("depository", 89.99, "COMCAST AUTOPAY", "RENT_AND_UTILITIES", "RENT_AND_UTILITIES_INTERNET_AND_CABLE"))
+    assert (r.excluded, r.category) == (False, "Utilities")

@@ -6,16 +6,18 @@ your own accounts, investment contributions, income and deposits, and anything
 inside investment or loan accounts.
 
 Order of decisions for each transaction:
-  1. Investment and loan accounts: never spending.
+  1. Investment, loan and savings/CD/money market accounts: never spending.
   2. A transfer matched between two of your linked accounts: left out, except
      that a mortgage/loan payment from checking stays as spending (Housing).
   3. Your category rules (highest priority first). A rule always wins over
      Plaid's categories and the name-based checks below. Category "Exclude"
      leaves the transaction out.
-  4. Plaid's categories for card payments, investment contributions, incoming
+  4. Names that unmistakably mean a card payment or a paycheck: left out,
+     whatever the sign or Plaid's category.
+  5. Plaid's categories for card payments, investment contributions, incoming
      transfers and income: left out.
-  5. Name-based checks for card payments when Plaid gives no category.
-  6. Category from Plaid's category, else "Uncategorized".
+  6. Weaker name-based checks when Plaid gives no category.
+  7. Category from Plaid's category, else "Uncategorized".
 """
 
 import re
@@ -128,11 +130,23 @@ _EXCLUDED_DETAILED = {
 }
 _EXCLUDED_PRIMARY = {"TRANSFER_IN": "transfer", "INCOME": "income"}
 
-_CARD_PAYMENT_TEXT = re.compile(
-    r"(credit\s*(card|crd)|card\s*services|\bcrd\b|\bcard\b|amex|american express|capital one|discover|citi|chase card).*(payment|pmt|autopay|epay)"
-    r"|autopay|thank you|payment\s*-?\s*thank|online payment|mobile payment|e-?payment|ach pmt",
+# Names that unmistakably describe paying a credit card: left out whatever the
+# sign or Plaid's category (sandbox and some banks report odd signs).
+_CARD_PAYMENT_STRONG = re.compile(
+    r"payment\s*-?\s*thank|automatic payment|autopay payment|"
+    r"(credit\s*(card|crd)|card\s*services|\bcrd\b|\bcard\b|amex|american express|capital one|discover|citi|chase card)"
+    r".*(payment|pmt|autopay|epay)|amex epayment",
     re.I,
 )
+# Weaker hints ("autopay", "online payment"): also used by utilities and insurers,
+# so only trusted when Plaid gives no category and the sign fits.
+_CARD_PAYMENT_TEXT = re.compile(
+    _CARD_PAYMENT_STRONG.pattern + r"|autopay|thank you|online payment|mobile payment|e-?payment|ach pmt", re.I
+)
+# Paychecks and other income, whatever the sign.
+_INCOME_TEXT = re.compile(r"payroll|direct dep|dir dep|electronic credit|gusto pay|\bsalary\b|adp wage", re.I)
+# Savings-type accounts: money moved in or out, or interest. Never spending.
+_SAVINGS_SUBTYPES = {"savings", "cd", "money market"}
 _TRANSFER_TEXT = re.compile(r"transfer|xfer|zelle|venmo|\bach\b|from (checking|savings)|to (checking|savings)|deposit", re.I)
 
 
@@ -199,6 +213,8 @@ def classify(t: Transaction, rules: list[Rule], pair: Transaction | None) -> Res
         return Result(UNCATEGORIZED, "none", None, True, "investment account")
     if acct_type == "loan":
         return Result(UNCATEGORIZED, "none", None, True, "loan account")
+    if acct_type == "depository" and (t.account.subtype or "").lower() in _SAVINGS_SUBTYPES:
+        return Result(UNCATEGORIZED, "none", None, True, "savings account")
 
     if pair is not None:
         other = pair.account.type
@@ -219,6 +235,11 @@ def classify(t: Transaction, rules: list[Rule], pair: Transaction | None) -> Res
         if rule.category == EXCLUDE:
             return Result(UNCATEGORIZED, "rule", rule.id, True, "rule")
         return Result(rule.category, "rule", rule.id, False, None)
+
+    if acct_type in ("credit", "depository") and _CARD_PAYMENT_STRONG.search(t.name):
+        return Result(UNCATEGORIZED, "none", None, True, "card payment")
+    if acct_type == "depository" and _INCOME_TEXT.search(t.name):
+        return Result(UNCATEGORIZED, "none", None, True, "income")
 
     reason = _EXCLUDED_DETAILED.get(t.pfc_detailed or "") or _EXCLUDED_PRIMARY.get(t.pfc_primary or "")
     if reason:
@@ -273,7 +294,9 @@ def uncategorized_merchants(session: Session) -> list[dict]:
     )
     for t in session.scalars(q):
         k = merchant_key(t.merchant)
-        r = rows.setdefault(k, {"merchant": t.merchant, "key": k, "count": 0, "total": 0.0, "example": t.name})
+        r = rows.setdefault(k, {"merchant": t.merchant, "key": k, "count": 0, "total": 0.0, "example": t.name,
+                                "account": f"{t.account.type}/{t.account.subtype or '-'}",
+                                "plaid": t.pfc_detailed or t.pfc_primary or "-"})
         r["count"] += 1
         r["total"] += t.amount
     return sorted(rows.values(), key=lambda r: -abs(r["total"]))
