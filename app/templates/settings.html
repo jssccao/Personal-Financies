@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Settings · Household finances{% endblock %}
+{% block heading %}Settings{% endblock %}
+{% block content %}
+{% if saved %}<div class="banner">Saved. The dashboard uses the new values next time it loads.</div>{% endif %}
+{% if errors %}<div class="banner warn">Some values need fixing. Nothing was saved.</div>{% endif %}
+<form method="post" action="/settings" novalidate>
+ <input type="hidden" name="csrf_token" value="{{ user.csrf_token }}">
+ <div class="card">
+  <h2>Income</h2>
+  <p class="mute">Plaid doesn't know your income. Monthly take-home pay, used for the dashboard's "Saved" figure.</p>
+  {% for key in ["income_me", "income_husband"] %}{{ field(key) }}{% endfor %}
+ </div>
+ <div class="card">
+  <h2>Home</h2>
+  {{ field("home_value") }}
+ </div>
+ <div class="card">
+  <h2>Mortgage</h2>
+  {% if mortgage %}
+  <p class="mute">From Plaid ({{ mortgage.name }}): balance {{ mortgage.current_balance|money(false) }}{% if mortgage.rate is not none %}, rate {{ "%g"|format(mortgage.rate) }}%{% endif %}{% if mortgage.payment %}, payment {{ mortgage.payment|money(false) }}/mo{% endif %}{% if mortgage.original_balance %}, originally {{ mortgage.original_balance|money(false) }}{% endif %}. Fill in below only what Plaid doesn't report; Plaid's values win when it has them.</p>
+  {% else %}
+  <p class="mute">No mortgage is linked through Plaid. Enter it here to show it on the dashboard.</p>
+  {% endif %}
+  {% for key in ["mortgage_original_balance", "mortgage_rate", "mortgage_payment"] %}{{ field(key) }}{% endfor %}
+  {% if not mortgage %}{{ field("mortgage_balance") }}{% endif %}
+ </div>
+ <button class="btn primary" type="submit">Save</button>
+</form>
+{% endblock %}
+{% macro field(key) %}
+<label class="field"><b>{{ labels[key][0] }}</b>
+ <input type="text" inputmode="decimal" name="{{ key }}" value="{{ values[key] }}" autocomplete="off" aria-describedby="h-{{ key }}">
+ <span class="mute" id="h-{{ key }}">{{ labels[key][1] }}</span>
+ {% if errors[key] %}<br><span class="err">{{ errors[key] }}</span>{% endif %}
+</label>
+{% endmacro %}

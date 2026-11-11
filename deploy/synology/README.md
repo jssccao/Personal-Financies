@@ -302,7 +302,10 @@ he joins:
 ## Transactions and categories
 
 Transactions sync daily at 5 AM (NAS time) and whenever you press **Sync now**
-on the Accounts page. These commands help with categories. `F` below stands for
+on the dashboard or the Accounts page. The **Categories** page lists merchants
+that need a category, lets you change any merchant's category, and manages the
+rules; **Settings** holds incomes, home value and mortgage details Plaid
+doesn't provide. The same can be done from SSH: `F` below stands for
 `sudo -u finances /volume1/finances/app/deploy/synology/finances.sh`.
 
 | What | Command |

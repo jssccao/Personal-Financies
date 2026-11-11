@@ -6,7 +6,7 @@ from app.models import Setting
 
 # key -> (label, help). Numbers are stored as text.
 FIELDS = {
-    "income_me": ("Your monthly income", "Take-home pay per month, used for the 'Saved' figure."),
+    "income_me": ("Your monthly income", "Take-home pay per month. The dashboard's Saved figure is income minus spending."),
     "income_husband": ("Husband's monthly income", "Take-home pay per month."),
     "home_value": ("Home value", "Estimated market value; shown as a property account."),
     "mortgage_original_balance": ("Mortgage original balance", "Only needed if Plaid doesn't report it."),

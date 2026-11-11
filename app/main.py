@@ -12,6 +12,7 @@ from app.auth import AuthError, User, current_user
 from app.config import get_settings
 from app.routes import accounts
 from app.routes import feed as feed_routes
+from app.routes import manage
 from app.routes import sync as sync_routes
 from app.templating import templates
 
@@ -78,6 +79,7 @@ def create_app() -> FastAPI:
     app.include_router(accounts.router)
     app.include_router(sync_routes.router)
     app.include_router(feed_routes.router)
+    app.include_router(manage.router)
 
     @app.get("/healthz", include_in_schema=False)
     def healthz() -> dict:

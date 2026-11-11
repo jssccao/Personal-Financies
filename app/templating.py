@@ -17,4 +17,12 @@ def localtime(d: datetime | None) -> str:
     return d.astimezone().strftime("%b %-d, %-I:%M %p")
 
 
+def money(x: float | None, cents: bool = True) -> str:
+    """-40 -> "-$40.00" (not "$-40.00")."""
+    x = float(x or 0)
+    s = f"${abs(x):,.2f}" if cents else f"${abs(x):,.0f}"
+    return f"-{s}" if x < 0 else s
+
+
 templates.env.filters["localtime"] = localtime
+templates.env.filters["money"] = money

@@ -300,3 +300,24 @@ def uncategorized_merchants(session: Session) -> list[dict]:
         r["count"] += 1
         r["total"] += t.amount
     return sorted(rows.values(), key=lambda r: -abs(r["total"]))
+
+
+def top_merchants(session: Session, since, limit: int = 60) -> list[dict]:  # noqa: ANN001
+    """Merchants with counted spending since a date, biggest first, with their category."""
+    rows: dict[str, dict] = {}
+    q = (
+        select(Transaction)
+        .join(Account)
+        .where(Transaction.excluded.is_(False), Transaction.date >= since, Account.hidden.is_(False))
+    )
+    for t in session.scalars(q):
+        k = merchant_key(t.merchant)
+        r = rows.setdefault(k, {"merchant": t.merchant, "key": k, "count": 0, "total": 0.0, "categories": {},
+                                "source": t.category_source})
+        r["count"] += 1
+        r["total"] += t.amount
+        r["categories"][t.category] = r["categories"].get(t.category, 0) + 1
+    out = sorted(rows.values(), key=lambda r: -r["total"])[:limit]
+    for r in out:
+        r["category"] = max(r["categories"], key=r["categories"].get)
+    return out

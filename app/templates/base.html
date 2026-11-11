@@ -31,6 +31,9 @@ button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{ou
 .badge{font-size:12px;padding:2px 8px;border-radius:999px;border:1px solid currentColor}
 .badge.ok{color:var(--ok)}.badge.warn{color:var(--warn)}
 .actions{display:flex;gap:8px;flex-wrap:wrap}
+input[type=text],input[type=number]{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:6px 8px;width:100%}
+label.field{display:block;margin:0 0 14px}label.field b{display:block;font-weight:600;font-size:14px;margin-bottom:4px}
+.err{color:var(--warn);font-size:13px}
 select{font:inherit;font-size:13px;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:4px}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;max-width:calc(100% - 32px);font-size:14px}
 </style>
@@ -39,7 +42,7 @@ select{font:inherit;font-size:13px;color:var(--ink);background:var(--surface);bo
 <main>
 <header>
  <h1>{% block heading %}Household finances{% endblock %}</h1>
- <nav><a class="btn" href="/">Dashboard</a><a class="btn" href="/accounts">Accounts</a></nav>
+ <nav><a class="btn" href="/">Dashboard</a><a class="btn" href="/accounts">Accounts</a><a class="btn" href="/categories">Categories</a><a class="btn" href="/settings">Settings</a></nav>
 </header>
 {% block content %}{% endblock %}
 </main>

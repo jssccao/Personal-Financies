@@ -1,0 +1,111 @@
+from datetime import date, timedelta
+
+import pytest
+
+from app.models import Account, CategoryRule, PlaidItem, Setting, Transaction
+from tests.conftest import ME
+from tests.test_linking import as_, session
+
+
+@pytest.fixture
+def web(client):
+    return client
+
+
+def _token():
+    from app.auth import csrf_token_for
+    from app.config import get_settings
+
+    return csrf_token_for(ME, get_settings())
+
+
+def test_settings_page_and_save(web):
+    page = web.get("/settings", headers=as_(ME))
+    assert page.status_code == 200 and "Me: monthly income" in page.text and 'name="csrf_token"' in page.text
+    r = web.post("/settings", headers={"Tailscale-User-Login": ME},
+                 data={"csrf_token": _token(), "income_me": "$7,600", "income_husband": "6600", "home_value": "640000",
+                       "mortgage_original_balance": "", "mortgage_rate": "", "mortgage_payment": "", "mortgage_balance": ""},
+                 follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/settings?saved=1"
+    feed = web.get("/api/finances", headers=as_(ME)).json()
+    assert feed["monthlyIncome"] == {"me": 7600.0, "husband": 6600.0}
+    assert any(a["type"] == "property" and a["balance"] == 640000.0 for a in feed["accounts"])
+    # Clearing a value removes it
+    web.post("/settings", headers={"Tailscale-User-Login": ME}, data={"csrf_token": _token(), "home_value": ""})
+    with session() as s:
+        assert s.get(Setting, "home_value") is None
+
+
+def test_settings_rejects_bad_numbers_and_missing_csrf(web):
+    r = web.post("/settings", headers={"Tailscale-User-Login": ME}, data={"csrf_token": _token(), "income_me": "lots"})
+    assert r.status_code == 400 and "Enter a number" in r.text and 'value="lots"' in r.text
+    with session() as s:
+        assert s.get(Setting, "income_me") is None
+    assert web.post("/settings", headers={"Tailscale-User-Login": ME}, data={"income_me": "1"}).status_code == 403
+
+
+@pytest.fixture
+def txns(migrated):
+    today = date.today()
+    with session() as s:
+        item = PlaidItem(plaid_item_id="i", linked_by="me", institution_name="Bank", access_token_enc="x")
+        cc = Account(plaid_account_id="a", name="Card", type="credit", owner="me")
+        item.accounts = [cc]
+        s.add(item)
+        s.flush()
+        for i, (name, amt, p, d) in enumerate([
+            ("Mystery Shop", 42.0, None, None),
+            ("Mystery Shop", 8.0, None, None),
+            ("Blue Bottle", 6.5, "FOOD_AND_DRINK", "FOOD_AND_DRINK_COFFEE"),
+        ]):
+            s.add(Transaction(account_id=cc.id, plaid_transaction_id=f"t{i}", date=today - timedelta(days=3), amount=amt,
+                              name=name, merchant=name, pfc_primary=p, pfc_detailed=d))
+        from app.cleaning import reclassify
+
+        reclassify(s)
+        s.commit()
+
+
+def test_categories_page_lists_uncategorized_and_merchants(web, txns):
+    page = web.get("/categories", headers=as_(ME)).text
+    assert "Mystery Shop" in page and "2× · $50.00" in page
+    assert "Blue Bottle" in page and "Dining (Plaid's guess)" in page
+    assert "payrange" in page  # seeded rules listed
+
+
+def test_assigning_a_category_creates_a_rule(web, txns):
+    r = web.post("/api/rules", json={"pattern": "mystery shop", "category": "Shopping"}, headers=as_(ME))
+    assert r.json() == {"pattern": "mystery shop", "category": "Shopping", "changed": 2}
+    assert "Everything is categorized" in web.get("/categories", headers=as_(ME)).text
+    # Changing it again replaces the rule instead of adding a second one
+    web.post("/api/rules", json={"pattern": "Mystery Shop", "category": "household"}, headers=as_(ME))
+    with session() as s:
+        rules = s.query(CategoryRule).filter_by(pattern="mystery shop").all()
+        assert [r.category for r in rules] == ["Household"]
+        rule_id = rules[0].id
+    r = web.post(f"/api/rules/{rule_id}/delete", headers=as_(ME))
+    assert r.json()["changed"] == 2
+
+
+def test_new_category_and_exclude(web, txns):
+    r = web.post("/api/rules", json={"pattern": "mystery", "category": "Pets"}, headers=as_(ME)).json()
+    assert r["category"] == "Pets"
+    feed = web.get("/api/finances", headers=as_(ME)).json()
+    assert {t["category"] for t in feed["transactions"] if t["description"] == "Mystery Shop"} == {"Pets"}
+    web.post("/api/rules", json={"pattern": "blue bottle", "category": "exclude"}, headers=as_(ME))
+    feed = web.get("/api/finances", headers=as_(ME)).json()
+    assert not any(t["description"] == "Blue Bottle" for t in feed["transactions"])
+
+
+def test_rule_validation(web, txns):
+    assert web.post("/api/rules", json={"pattern": "x", "category": "Dining"}, headers=as_(ME)).status_code == 422
+    assert web.post("/api/rules", json={"pattern": "abc", "category": "Uncategorized"}, headers=as_(ME)).status_code == 400
+    assert web.post("/api/rules", json={"pattern": "re:([", "category": "Dining"}, headers=as_(ME)).status_code == 400
+    assert web.post("/api/rules", json={"pattern": "abc", "category": "Dining"},
+                    headers={"Tailscale-User-Login": ME}).status_code == 403
+
+
+def test_money_format():
+    from app.templating import money
+
+    assert (money(-40), money(1234.5), money(2910, False)) == ("-$40.00", "$1,234.50", "$2,910")

@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Categories · Household finances{% endblock %}
+{% block heading %}Categories{% endblock %}
+{% macro picker(current, label) %}
+<select data-pick aria-label="Category for {{ label }}">
+ <option value="">{{ current if current != "Uncategorized" else "Choose…" }}</option>
+ {% for c in categories %}{% if c != current %}<option>{{ c }}</option>{% endif %}{% endfor %}
+ <option value="Exclude">Exclude (not spending)</option>
+ <option value="__new">New category…</option>
+</select>
+{% endmacro %}
+{% block content %}
+<div class="card">
+ <h2>Needs a category</h2>
+ {% if uncategorized %}
+ <p class="mute">Pick a category for each merchant. It becomes a rule that applies to all its transactions, now and in future syncs.</p>
+ {% for m in uncategorized %}
+ <div class="row" data-pattern="{{ m.key }}">
+  <span>{{ m.merchant }} <span class="mute">{{ m.count }}× · {{ m.total|money }} · e.g. “{{ m.example }}”</span></span>
+  {{ picker("Uncategorized", m.merchant) }}
+ </div>
+ {% endfor %}
+ {% else %}
+ <p class="mute">Everything is categorized.</p>
+ {% endif %}
+</div>
+
+<div class="card">
+ <h2>Change a merchant's category</h2>
+ <p class="mute">Merchants you've spent at in the last 3 months, biggest first. Changing one adds a rule.</p>
+ {% for m in merchants if m.category != "Uncategorized" %}
+ <div class="row" data-pattern="{{ m.key }}">
+  <span>{{ m.merchant }} <span class="mute">{{ m.count }}× · {{ m.total|money }} · {{ m.category }}{% if m.source == "plaid" %} (Plaid's guess){% endif %}</span></span>
+  {{ picker(m.category, m.merchant) }}
+ </div>
+ {% else %}
+ <p class="mute">No spending in the last 3 months yet.</p>
+ {% endfor %}
+</div>
+
+<div class="card">
+ <h2>Rules</h2>
+ <p class="mute">A rule matches when its pattern appears anywhere in the merchant name (case doesn't matter). Higher priority wins; on a tie, the longer pattern. Rules beat Plaid's own categories. <i>Exclude</i> leaves matches out of spending.</p>
+ <div class="row">
+  <span style="flex:1 1 220px"><input type="text" id="np" placeholder="Pattern, e.g. blue bottle" aria-label="New rule pattern"></span>
+  <span class="actions"><select id="nc" aria-label="New rule category">{% for c in categories %}<option>{{ c }}</option>{% endfor %}<option value="Exclude">Exclude</option></select>
+  <input type="number" id="npr" value="60" min="0" max="1000" style="width:80px" aria-label="Priority">
+  <button class="btn small primary" id="add">Add rule</button></span>
+ </div>
+ {% for r in rules %}
+ <div class="row">
+  <span><code>{{ r.pattern }}</code> → {{ r.category }} <span class="mute">priority {{ r.priority }}{% if r.note %} · {{ r.note }}{% endif %}</span></span>
+  <button class="btn small warn" data-del="{{ r.id }}" data-pattern="{{ r.pattern }}">Delete</button>
+ </div>
+ {% endfor %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script nonce="{{ nonce }}">
+try{const m=sessionStorage.getItem('catResult');if(m){toast(m);sessionStorage.removeItem('catResult')}}catch(e){}
+async function addRule(pattern,category,priority){
+ const r=await api('/api/rules',{pattern,category,priority:priority||60});
+ sessionStorage.setItem('catResult',`${r.pattern} → ${r.category}. ${r.changed} transaction${r.changed===1?'':'s'} updated.`);location.reload()}
+document.querySelectorAll('[data-pick]').forEach(sel=>sel.onchange=async()=>{
+ let v=sel.value;if(!v)return;
+ if(v==='__new'){v=(prompt('Name of the new category')||'').trim();if(!v){sel.value='';return}}
+ sel.disabled=true;
+ try{await addRule(sel.closest('[data-pattern]').dataset.pattern,v)}catch(e){toast(e.message);sel.disabled=false;sel.value=''}});
+document.getElementById('add').onclick=async()=>{
+ const p=document.getElementById('np').value.trim();if(p.length<2){toast('Enter a pattern of at least 2 characters.');return}
+ try{await addRule(p,document.getElementById('nc').value,+document.getElementById('npr').value)}catch(e){toast(e.message)}};
+document.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{
+ if(!confirm(`Delete the rule "${b.dataset.pattern}"?`))return;
+ try{const r=await api('/api/rules/'+b.dataset.del+'/delete');sessionStorage.setItem('catResult',`Rule deleted. ${r.changed} transaction${r.changed===1?'':'s'} updated.`);location.reload()}catch(e){toast(e.message)}});
+</script>
+{% endblock %}

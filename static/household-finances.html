@@ -62,6 +62,8 @@ select{font:inherit;font-size:13px;color:var(--ink);background:var(--surface);bo
   <div class="seg" id="who" role="group" aria-label="Whose accounts"></div>
   <button class="btn" id="syncbtn" hidden>Sync now</button>
   <a class="btn" href="/accounts">Accounts</a>
+  <a class="btn" href="/categories" id="catlink" hidden>Categories</a>
+  <a class="btn" href="/settings" id="setlink" hidden>Settings</a>
   <button class="btn" id="imp">Import CSV or JSON</button>
   <button class="btn" id="reset" hidden>Use sample data</button>
   <input type="file" id="file" accept=".csv,.json" hidden>
@@ -88,7 +90,7 @@ select{font:inherit;font-size:13px;color:var(--ink);background:var(--surface);bo
 const P={Me:'You',Husband:'Husband'};
 const COLORS=['#0f6b6b','#e0a030','#c4543a','#4a6fa5','#7a9e4e','#8e5ea2','#d07a9c','#6b7c85','#2f9e8f','#b88a5a'];
 const fmt=n=>n.toLocaleString('en-US',{style:'currency',currency:'USD',maximumFractionDigits:0});
-let INC=null;
+let INC=null,SERVER=false;
 let RULES={};try{RULES=JSON.parse(localStorage.getItem('rules')||'{}')}catch(e){}
 const norm=s=>s.toLowerCase().replace(/^(tst|sq|sp|dd|uep|paypal|pp)\s*\*\s*/,'').replace(/[#*].*$/,'').replace(/\d+/g,'').replace(/[\s\-]+$/,'').replace(/\s+/g,' ').trim();
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -206,7 +208,7 @@ function render(){
  el('rec').innerHTML=rec.map(x=>`<div class="row"><span>${esc(x.n)} <small>${x.nd.toLocaleDateString('en-US',{month:'short',day:'numeric'})}${x.vary?' · amount varies':''}</small></span><b>${fmt(x.a)}</b></div>`).join('');
  el('who').innerHTML=['All','Me','Husband'].map(k=>`<button aria-pressed="${who===k}" data-k="${k}">${k==='All'?'Together':P[k]}</button>`).join('');
  document.querySelectorAll('#who button').forEach(b=>b.onclick=()=>{who=b.dataset.k;render()});
- el('banner').hidden=custom;el('reset').hidden=!custom;
+ el('banner').hidden=custom;el('reset').hidden=!custom||SERVER;
 }
 // CSV import: columns date, description, amount, category, account, person (spending as positive amounts)
 function csv(t){const rows=[];let r=[],c='',q=false;for(let i=0;i<t.length;i++){const ch=t[i];
@@ -238,7 +240,10 @@ function applyFeed(d){
  if(d.monthlyIncome)INC={Me:d.monthlyIncome.me||0,Husband:d.monthlyIncome.husband||0};
  who='All';render()}
 const getJSON=u=>fetch(u,{credentials:'same-origin'}).then(r=>r.ok&&/json/.test(r.headers.get('content-type')||'')?r.json():null).catch(()=>null);
-const loadFeed=()=>getJSON('/api/finances').then(d=>d&&applyFeed(d));
+const loadFeed=()=>getJSON('/api/finances').then(d=>{if(!d)return;SERVER=true;applyFeed(d);
+ // Served from the backend: the offline import tools aren't needed.
+ for(const id of ['imp','reset'])document.getElementById(id).hidden=true;
+ for(const id of ['catlink','setlink'])document.getElementById(id).hidden=false});
 // Server status (not part of the feed): Sync now, and logins that need attention.
 let ST=null;
 async function loadStatus(){

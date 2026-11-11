@@ -1,0 +1,142 @@
+"""Settings (manual values) and Categories (rules) pages."""
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app import cleaning, feed, settings_store
+from app.auth import User, current_user, require_csrf
+from app.config import Settings, get_settings
+from app.db import get_session
+from app.models import Account, Category, CategoryRule
+from app.templating import templates
+
+router = APIRouter()
+
+
+# -- settings --------------------------------------------------------------------
+
+def _settings_context(session: Session, settings: Settings) -> dict:
+    labels = dict(settings_store.FIELDS)
+    labels["income_me"] = (f"{settings.me_name}: monthly income", labels["income_me"][1])
+    labels["income_husband"] = (f"{settings.husband_name}: monthly income", labels["income_husband"][1])
+    mortgage = session.scalar(
+        select(Account).where(Account.type == "loan", Account.hidden.is_(False), Account.subtype == "mortgage")
+    )
+    return {"labels": labels, "values": {k: (r.value if (r := session.get(settings_store.Setting, k)) else "") for k in labels},
+            "mortgage": mortgage}
+
+
+@router.get("/settings", response_class=HTMLResponse)
+def settings_page(
+    request: Request,
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> HTMLResponse:
+    ctx = _settings_context(session, settings)
+    return templates.TemplateResponse(request, "settings.html", {
+        "user": user, "nonce": request.state.nonce, "settings": settings, "errors": {},
+        "saved": request.query_params.get("saved") == "1", **ctx,
+    })
+
+
+@router.post("/settings", response_class=HTMLResponse)
+async def settings_save(
+    request: Request,
+    user: User = Depends(require_csrf),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):  # noqa: ANN201
+    form = await request.form()
+    errors = {}
+    values = {}
+    for key in settings_store.FIELDS:
+        raw = str(form.get(key, "")).strip()
+        values[key] = raw
+        if raw:
+            try:
+                n = float(raw.replace(",", "").replace("$", "").replace("%", ""))
+                if n < 0:
+                    raise ValueError
+            except ValueError:
+                errors[key] = "Enter a number, like 7600 or 7,600."
+    if errors:
+        ctx = _settings_context(session, settings)
+        ctx["values"] = values
+        return templates.TemplateResponse(request, "settings.html", {
+            "user": user, "nonce": request.state.nonce, "settings": settings, "errors": errors, "saved": False, **ctx,
+        }, status_code=400)
+    for key, raw in values.items():
+        settings_store.set_value(session, key, raw)
+    session.commit()
+    return RedirectResponse("/settings?saved=1", status_code=303)
+
+
+# -- categories ------------------------------------------------------------------------
+
+@router.get("/categories", response_class=HTMLResponse)
+def categories_page(request: Request, user: User = Depends(current_user), session: Session = Depends(get_session)) -> HTMLResponse:
+    from datetime import date
+
+    cats = [c.name for c in session.scalars(select(Category).order_by(Category.sort, Category.name))]
+    rules = session.scalars(select(CategoryRule).order_by(CategoryRule.priority.desc(), CategoryRule.pattern)).all()
+    return templates.TemplateResponse(request, "categories.html", {
+        "user": user, "nonce": request.state.nonce,
+        "categories": cats,
+        "uncategorized": cleaning.uncategorized_merchants(session),
+        "merchants": cleaning.top_merchants(session, feed.start_date(date.today())),
+        "rules": rules,
+    })
+
+
+class RuleIn(BaseModel):
+    pattern: str = Field(min_length=2, max_length=200)
+    category: str = Field(min_length=1, max_length=50)
+    priority: int = Field(default=60, ge=0, le=1000)
+
+
+@router.post("/api/rules")
+def rule_create(body: RuleIn, user: User = Depends(require_csrf), session: Session = Depends(get_session)) -> dict:
+    pattern = body.pattern.strip()
+    pattern = pattern if pattern.startswith("re:") else pattern.lower()
+    if pattern.startswith("re:"):
+        import re
+
+        try:
+            re.compile(pattern[3:])
+        except re.error:
+            raise HTTPException(400, "That regular expression isn't valid.") from None
+    category = body.category.strip()
+    if category.lower() == cleaning.UNCATEGORIZED.lower():
+        raise HTTPException(400, "Pick a category (or Exclude).")
+    if category.lower() == cleaning.EXCLUDE.lower():
+        category = cleaning.EXCLUDE
+    else:
+        existing = {c.name.lower(): c.name for c in session.scalars(select(Category))}
+        if category.lower() in existing:
+            category = existing[category.lower()]
+        else:
+            session.add(Category(name=category, sort=100))
+    # Replace an existing rule with the same pattern rather than stacking them.
+    for old in session.scalars(select(CategoryRule).where(CategoryRule.pattern == pattern)):
+        session.delete(old)
+    session.add(CategoryRule(pattern=pattern, category=category, priority=body.priority))
+    session.flush()
+    changed = cleaning.reclassify(session)
+    session.commit()
+    return {"pattern": pattern, "category": category, "changed": changed}
+
+
+@router.post("/api/rules/{rule_id}/delete")
+def rule_delete(rule_id: int, user: User = Depends(require_csrf), session: Session = Depends(get_session)) -> dict:
+    rule = session.get(CategoryRule, rule_id)
+    if rule is None:
+        raise HTTPException(404, "No such rule.")
+    session.delete(rule)
+    session.flush()
+    changed = cleaning.reclassify(session)
+    session.commit()
+    return {"changed": changed}
