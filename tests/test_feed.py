@@ -53,8 +53,8 @@ def data(migrated):
         T(chk, date(2026, 10, 21), 500.0, "CHASE CREDIT CRD AUTOPAY")
         T(cc2, date(2026, 11, 2), 9.99, "<img src=x onerror=alert(1)>")
         T(cc, date(2026, 11, 3), 40.0, "Pending thing", pending=True)
-        T(cc, date(2026, 7, 31), 70.0, "Too old")
-        T(cc, date(2026, 8, 1), 60.0, "Oldest included")
+        T(cc, date(2024, 10, 31), 70.0, "Too old")
+        T(cc, date(2024, 11, 1), 60.0, "Oldest included")
         T(hidden, date(2026, 10, 5), 30.0, "Hidden card purchase")
         T(chk, date(2026, 10, 1), 2910.0, "ROCKET MORTGAGE", pfc_primary="LOAN_PAYMENTS",
           pfc_detailed="LOAN_PAYMENTS_MORTGAGE_PAYMENT")
@@ -89,7 +89,7 @@ def test_transactions(data):
     tx = build()["transactions"]
     names = [t["description"] for t in tx]
     assert "Trader Joe’s" in names and "Oldest included" in names
-    assert "Too old" not in names  # older than 3 full months
+    assert "Too old" not in names  # older than 24 full months
     assert "Pending thing" not in names and "Hidden card purchase" not in names
     assert not any("PAYMENT" in n or "AUTOPAY" in n for n in names)  # card payment left out, both sides
     refund = next(t for t in tx if t["description"] == "Amazon refund")

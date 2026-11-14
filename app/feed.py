@@ -11,7 +11,10 @@ from app.investments import allocation
 from app.models import Account, Transaction
 
 FEED_TYPE = {"depository": "cash", "credit": "credit", "loan": "loan", "investment": "investment", "brokerage": "investment"}
-MONTHS = 3  # full months of transactions, plus the current month so far
+# Full months of transactions sent, plus the current month so far. The spec asks
+# for at least 3; the dashboard's trend chart and period picker use up to 24
+# (Plaid provides up to 2 years when a login is linked).
+MONTHS = 24
 
 
 def start_date(today: date, months: int = MONTHS) -> date:

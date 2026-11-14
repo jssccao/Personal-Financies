@@ -17,7 +17,7 @@ Google, Apple or other account. The app lets in only the two emails in `.env`.
 
 | Page | What it's for |
 |---|---|
-| `/` | The dashboard. **Sync now**, plus warnings when a bank needs you to log in again. |
+| `/` | The dashboard: last 30 days by default, or any month from the period picker; spending by month; tap a category to see its merchants and largest transactions; searchable transactions. **Sync now**, plus warnings when a bank needs you to log in again. |
 | `/accounts` | Link, reconnect and remove bank logins. Set each account's owner (me, husband, joint), hide accounts. |
 | `/categories` | Merchants that need a category, change any merchant's category, manage rules. |
 | `/settings` | Monthly incomes, home value, mortgage details Plaid doesn't report. |

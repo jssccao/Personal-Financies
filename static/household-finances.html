@@ -52,6 +52,51 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-off
 .lnk{padding:2px 10px;font-size:13px}
 select{font:inherit;font-size:13px;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:4px;max-width:160px}
 @media (prefers-reduced-motion:no-preference){.donut path{transition:opacity .15s}}
+/* Category colors: a validated 8-hue palette (CVD-checked against these surfaces), plus gray for "Other".
+   Colors follow the category, never its rank in the current period. */
+:root{--c1:#2a78d6;--c2:#eb6834;--c3:#1baf7a;--c4:#eda100;--c5:#e87ba4;--c6:#008300;--c7:#6250d6;--c8:#e34948;--cother:#898781;--cmute:#c4ccd1}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--c1:#3987e5;--c2:#d95926;--c3:#199e70;--c4:#c98500;--c5:#d55181;--c6:#0ca30c;--c7:#9085e9;--c8:#e66767;--cother:#898781;--cmute:#3b4d58}}
+:root[data-theme="dark"]{--c1:#3987e5;--c2:#d95926;--c3:#199e70;--c4:#c98500;--c5:#d55181;--c6:#0ca30c;--c7:#9085e9;--c8:#e66767;--cother:#898781;--cmute:#3b4d58}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+#period{max-width:none;padding:8px 10px;border-radius:999px;font-size:15px}
+.legend li{display:block;padding:0;cursor:pointer}
+.legend button{all:unset;box-sizing:border-box;display:grid;grid-template-columns:12px 1fr auto auto;gap:8px;align-items:center;width:100%;padding:5px 6px;border-radius:6px;cursor:pointer}
+.legend button:hover,.legend button[aria-pressed=true]{background:var(--bg)}
+.legend button:focus-visible{outline:2px solid var(--accent)}
+.donut path{cursor:pointer;outline:none}
+.donut path:focus-visible{stroke-width:34}
+.hd{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.hd h2{margin-bottom:6px}
+.x{border:0;background:none;color:var(--mute);font:inherit;font-size:13px;cursor:pointer;padding:2px 6px;border-radius:6px}
+.x:hover{background:var(--bg)}
+.meter{display:grid;grid-template-columns:minmax(0,1fr) 90px auto;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}
+.meter .track{height:8px;border-radius:4px;background:var(--bg);overflow:hidden}
+.meter .track i{display:block;height:100%;border-radius:4px}
+.meter span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sect{font-size:13px;font-weight:600;color:var(--mute);margin:14px 0 2px}
+.num{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.wide{margin-bottom:12px}
+.trend{position:relative}
+.trend svg{display:block;width:100%;overflow:visible}
+.trend .hit{fill:transparent;cursor:pointer;outline:none}
+.trend .hit:hover+path,.trend .hit:focus-visible+path{filter:brightness(1.12)}
+.trend .hit:focus-visible{stroke:var(--accent);stroke-width:2}
+.tip{position:absolute;pointer-events:none;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:13px;box-shadow:0 2px 8px rgba(0,0,0,.12);white-space:nowrap;transform:translate(-50%,-100%);z-index:2}
+.tip b{display:block;font-size:15px}
+.tip span{color:var(--mute)}
+details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:8px}
+table.tv{width:100%;border-collapse:collapse;font-size:14px;margin-top:6px}
+table.tv td,table.tv th{padding:4px 0;border-bottom:1px solid var(--line);text-align:left}
+table.tv td:last-child,table.tv th:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.filters input[type=search]{font:inherit;font-size:14px;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:5px 8px;flex:1 1 180px;min-width:0}
+.filters select{max-width:none}
+.filters label{font-size:13px;color:var(--mute);display:flex;align-items:center;gap:4px}
+.txrow{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:10px;padding:7px 0;border-bottom:1px solid var(--line);font-size:14px;align-items:baseline}
+.txrow small{display:block;color:var(--mute);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.txrow .dt{color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums}
+.txrow .m{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.neg{color:var(--down)}
 </style>
 </head>
 <body>
@@ -60,6 +105,7 @@ select{font:inherit;font-size:13px;color:var(--ink);background:var(--surface);bo
  <div><h1>Household finances</h1><p class="sub" id="sub"></p></div>
  <div class="tools">
   <div class="seg" id="who" role="group" aria-label="Whose accounts"></div>
+  <select id="period" aria-label="Period"></select>
   <button class="btn" id="syncbtn" hidden>Sync now</button>
   <a class="btn" href="/accounts">Accounts</a>
   <a class="btn" href="/categories" id="catlink" hidden>Categories</a>
@@ -73,8 +119,24 @@ select{font:inherit;font-size:13px;color:var(--ink);background:var(--surface);bo
 <div class="banner warn" id="alert" role="status" hidden></div>
 <section class="kpis" id="kpis"></section>
 <section class="grid">
- <div class="card"><h2 id="pt">Spending by category</h2><div class="pie"><svg class="donut" id="donut" viewBox="0 0 200 200" role="img" aria-label="Spending by category"></svg><ul class="legend" id="legend"></ul></div><div class="insight" id="insight"></div></div>
- <div class="card"><h2>Top merchants</h2><div id="merch"></div></div>
+ <div class="card"><h2 id="pt">Spending by category</h2><p class="note" style="margin:-6px 0 8px">Tap a slice or a category to see where the money went.</p><div class="pie"><svg class="donut" id="donut" viewBox="0 0 200 200" role="group" aria-label="Spending by category"></svg><ul class="legend" id="legend" aria-label="Categories"></ul></div><div class="insight" id="insight"></div></div>
+ <div class="card" id="side"></div>
+</section>
+<section class="card wide" id="trendsec">
+ <h2 id="trt">Spending by month</h2><p class="note" id="trsub" style="margin:-6px 0 10px"></p>
+ <div class="trend" id="trend"></div>
+ <details><summary>Show as a table</summary><div id="trtable"></div></details>
+</section>
+<section class="card wide" id="txsec">
+ <div class="hd"><h2 id="txt">Transactions</h2><span class="note" id="txsum" style="margin:0"></span></div>
+ <div class="filters">
+  <input type="search" id="q" placeholder="Search merchant, account or category" aria-label="Search transactions">
+  <select id="tcat" aria-label="Category"></select>
+  <select id="tsort" aria-label="Sort"><option value="date">Newest first</option><option value="amt">Largest first</option></select>
+  <label><input type="checkbox" id="alld"> All dates</label>
+ </div>
+ <div id="txlist"></div>
+ <button class="btn lnk" id="more" hidden style="margin-top:10px">Show more</button>
 </section>
 <section class="card" id="fixsec" hidden style="margin-bottom:12px"><h2>Clean up categories</h2><p class="note" id="fixsum" style="margin:-6px 0 8px"></p><div id="fixlist" style="max-height:340px;overflow-y:auto"></div></section>
 <section class="grid">
@@ -88,7 +150,6 @@ select{font:inherit;font-size:13px;color:var(--ink);background:var(--surface);bo
 </main>
 <script>
 const P={Me:'You',Husband:'Husband'};
-const COLORS=['#0f6b6b','#e0a030','#c4543a','#4a6fa5','#7a9e4e','#8e5ea2','#d07a9c','#6b7c85','#2f9e8f','#b88a5a'];
 const fmt=n=>n.toLocaleString('en-US',{style:'currency',currency:'USD',maximumFractionDigits:0});
 let INC=null,SERVER=false;
 let RULES={};try{RULES=JSON.parse(localStorage.getItem('rules')||'{}')}catch(e){}
@@ -109,6 +170,7 @@ let ACCTS=[
  {n:'Rewards Visa',t:'Credit cards',o:'Me',b:-2140},{n:'Cashback Mastercard',t:'Credit cards',o:'Husband',b:-1360},
  {n:'Mortgage',t:'Loans',o:'Both',b:-412000,orig:480000,rate:6.1,pay:2910}];
 let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+// Sample data: 13 months (this month so far included) so the trend chart has something to show offline.
 function sample(){
  const C={Housing:[['Mortgage payment',2910,2910,1]],Groceries:[['Trader Joe’s',45,130,5],['Whole Foods',60,170,4],['Costco',140,320,2]],
  Dining:[['Chipotle',14,30,3],['Local Thai Kitchen',40,95,3],['Blue Bottle',5,12,6],['Sushi Nori',70,160,2]],
@@ -117,99 +179,225 @@ function sample(){
  Health:[['CVS Pharmacy',12,60,2],['Dr. visit copay',40,40,2],['Gym membership',55,55,1]],
  Entertainment:[['AMC Theatres',24,48,2],['Concert tickets',90,220,1]],Subscriptions:[['Netflix',16,16,1],['Spotify',12,12,1],['iCloud',10,10,1]]};
  const out=[],now=new Date();
- for(let m=1;m<=2;m++){const d0=new Date(now.getFullYear(),now.getMonth()-m,1),days=new Date(now.getFullYear(),now.getMonth()-m+1,0).getDate();
+ for(let m=0;m<=12;m++){const d0=new Date(now.getFullYear(),now.getMonth()-m,1),days=m?new Date(now.getFullYear(),now.getMonth()-m+1,0).getDate():now.getDate();
+  const season=1+0.25*Math.sin((d0.getMonth()+1)/12*2*Math.PI);
   for(const [cat,items] of Object.entries(C))for(const [mer,lo,hi,cnt] of items){
-   const k=(cat==='Dining'&&m===1)?cnt+2:(cat==='Travel'&&m===2?0:cnt);
-   for(let i=0;i<k;i++){const p=rnd()<.5?'Me':'Husband';
-    out.push({date:new Date(d0.getFullYear(),d0.getMonth(),1+Math.floor(rnd()*days)),desc:mer,amt:Math.round((lo+rnd()*(hi-lo))*100)/100,cat,acct:p==='Me'?'Rewards Visa':'Cashback Mastercard',who:cat==='Housing'?'Both':p});}}}
+   let k=(cat==='Dining'&&m===1)?cnt+2:(cat==='Travel'&&m%4!==1?0:cnt);
+   if(m===0)k=Math.round(k*days/30);
+   for(let i=0;i<k;i++){const p=rnd()<.5?'Me':'Husband',v=(lo+rnd()*(hi-lo))*(lo===hi?1:season);
+    out.push({date:new Date(d0.getFullYear(),d0.getMonth(),1+Math.floor(rnd()*days)),desc:mer,amt:Math.round(v*100)/100,cat,acct:p==='Me'?'Rewards Visa':'Cashback Mastercard',who:cat==='Housing'?'Both':p});}}}
  return out}
 let TX=sample(),who='All',custom=false;
 const BUD={Housing:2950,Groceries:850,Dining:350,Transport:250,Utilities:400,Shopping:350,Travel:500,Health:200,Entertainment:150,Subscriptions:50};
 const ym=d=>d.getFullYear()*12+d.getMonth();
-const nowM=ym(new Date());
 const sum=a=>a.reduce((s,x)=>s+x.amt,0);
 const by=(a,k)=>a.reduce((m,x)=>(m[x[k]]=(m[x[k]]||0)+x.amt,m),{});
 const vis=o=>who==='All'||o===who||o==='Both';
+const el=id=>document.getElementById(id);
+const addDays=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n);
+const MONTH=d=>d.toLocaleString('en-US',{month:'long'});
+const fmtK=n=>Math.abs(n)>=1e4?'$'+(n/1e3).toFixed(0)+'K':Math.abs(n)>=1e3?'$'+(n/1e3).toFixed(1).replace(/\.0$/,'')+'K':fmt(n);
+const fmt2=n=>n.toLocaleString('en-US',{style:'currency',currency:'USD'});
+const day=d=>d.toLocaleDateString('en-US',{month:'short',day:'numeric'});
+
+// ---- period ---------------------------------------------------------------------------
+// '30d' (default), 'mtd' (this month so far) or a month 'YYYY-MM'.
+let PERIOD='30d',selCat=null,txShown=50;
+function rangeOf(p){
+ const n=new Date(),today=new Date(n.getFullYear(),n.getMonth(),n.getDate()),tom=addDays(today,1);
+ if(p==='mtd'){const from=new Date(today.getFullYear(),today.getMonth(),1),pfrom=new Date(from.getFullYear(),from.getMonth()-1,1);
+  const pto=new Date(Math.min(addDays(pfrom,today.getDate()),from));
+  return{from,to:tom,pfrom,pto,label:`${MONTH(from)} so far`,inLabel:`${MONTH(from)} so far`,cmp:`the same days of ${MONTH(pfrom)}`,month:ym(from),partial:today.getDate()/new Date(from.getFullYear(),from.getMonth()+1,0).getDate()}}
+ const m=/^(\d{4})-(\d{2})$/.exec(p);
+ if(m){const from=new Date(+m[1],+m[2]-1,1),to=new Date(+m[1],+m[2],1),pfrom=new Date(+m[1],+m[2]-2,1);
+  return{from,to,pfrom,pto:from,label:from.toLocaleString('en-US',{month:'long',year:'numeric'}),inLabel:`${MONTH(from)} ${from.getFullYear()}`,cmp:MONTH(pfrom),month:ym(from),partial:1}}
+ const from=addDays(tom,-30);
+ return{from,to:tom,pfrom:addDays(from,-30),pto:from,label:'Last 30 days',inLabel:'the last 30 days',cmp:'the previous 30 days',month:null,partial:1}}
+const inR=(t,a,b)=>t.date>=a&&t.date<b;
+function periodOptions(){
+ const now=new Date(),cur=ym(now),months=[...new Set(TX.map(t=>ym(t.date)))].filter(v=>v<cur).sort((a,b)=>b-a);
+ const opts=[['30d','Last 30 days'],['mtd',`${MONTH(now)} so far`]];
+ for(const v of months){const d=new Date(Math.floor(v/12),v%12,1);opts.push([`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`,d.toLocaleString('en-US',{month:'long',year:'numeric'})])}
+ if(!opts.some(o=>o[0]===PERIOD))PERIOD='30d';
+ el('period').innerHTML=opts.map(([v,l])=>`<option value="${v}"${v===PERIOD?' selected':''}>${esc(l)}</option>`).join('')}
+
+// ---- category colors: fixed per category (ranked once over all data), never by rank in the period ----
+let CAT_SLOT={};
+function assignColors(){
+ const tot={};TX.forEach(t=>{if(t.amt>0)tot[t.cat]=(tot[t.cat]||0)+t.amt});
+ CAT_SLOT={};Object.entries(tot).sort((a,b)=>b[1]-a[1]).slice(0,8).forEach(([c],i)=>CAT_SLOT[c]=i+1)}
+const OTHER='__other';
+const groupOf=c=>CAT_SLOT[c]?c:OTHER;
+const colorOf=g=>g===OTHER||!CAT_SLOT[g]?'var(--cother)':`var(--c${CAT_SLOT[g]})`;
+const nameOf=g=>g===OTHER?'Other':g;
+const inSel=t=>selCat==null||(selCat===OTHER?groupOf(t.cat)===OTHER:t.cat===selCat);
+
 function arc(a0,a1){const r=80,c=100,x=a=>c+r*Math.sin(a),y=a=>c-r*Math.cos(a),l=a1-a0>Math.PI?1:0;
  return `M${x(a0)} ${y(a0)}A${r} ${r} 0 ${l} 1 ${x(a1)} ${y(a1)}`}
+function select(c){selCat=c;txShown=50;render()}
+
 function render(){
- const el=id=>document.getElementById(id);
  TX.forEach(t=>{if(t.unc){const k=norm(t.desc);t.cat=RULES[k]||guess(k)||'Uncategorized'}});
+ if(!Object.keys(CAT_SLOT).length)assignColors();
  const fx=el('fixsec'),us=TX.filter(t=>t.unc);fx.hidden=!us.length;
  if(us.length){
   const gm={};us.forEach(t=>{const k=norm(t.desc),o=gm[k]||(gm[k]={d:t.desc,k,n:0,s:0,c:t.cat});o.n++;o.s+=t.amt});
   const rows=Object.values(gm).sort((a,b)=>(a.c==='Uncategorized'?0:1)-(b.c==='Uncategorized'?0:1)||b.s-a.s);
   const left=us.filter(t=>t.cat==='Uncategorized'),opts=[...new Set([...Object.keys(BUD),...TX.map(t=>t.cat)])].filter(c=>c!=='Uncategorized').sort();
   el('fixsum').textContent=left.length?`${left.length} transactions (${fmt(sum(left))}) still need a category. Pick one per merchant and it applies to every matching charge, now and on future imports. Keyword guesses are marked.`:'Everything is categorized. Review the guesses below if you like.';
-  el('fixlist').innerHTML=rows.map((r,i)=>`<div class="row"><span>${esc(r.d)} <small>${r.n}× · ${fmt(r.s)}${RULES[r.k]?' · your rule':r.c!=='Uncategorized'?' · guessed':''}</small></span><select data-i="${i}" aria-label="Category for ${esc(r.d)}"><option value="">${r.c==='Uncategorized'?'Choose…':r.c}</option>${opts.filter(o=>o!==r.c).map(o=>`<option>${o}</option>`).join('')}<option value="__new">New category…</option></select></div>`).join('');
+  el('fixlist').innerHTML=rows.map((r,i)=>`<div class="row"><span>${esc(r.d)} <small>${r.n}× · ${fmt(r.s)}${RULES[r.k]?' · your rule':r.c!=='Uncategorized'?' · guessed':''}</small></span><select data-i="${i}" aria-label="Category for ${esc(r.d)}"><option value="">${r.c==='Uncategorized'?'Choose…':esc(r.c)}</option>${opts.filter(o=>o!==r.c).map(o=>`<option>${esc(o)}</option>`).join('')}<option value="__new">New category…</option></select></div>`).join('');
   document.querySelectorAll('#fixlist select').forEach(s=>s.onchange=()=>{let v=s.value;if(!v)return;if(v==='__new'){v=(prompt('New category name')||'').trim();if(!v)return}RULES[rows[+s.dataset.i].k]=v;try{localStorage.setItem('rules',JSON.stringify(RULES))}catch(e){}render()});
  }
- const tx=TX.filter(t=>vis(t.who)||custom&&who==='All');
- const last=tx.filter(t=>ym(t.date)===nowM-1),prev=tx.filter(t=>ym(t.date)===nowM-2);
- const mname=new Date(new Date().getFullYear(),new Date().getMonth()-1,1).toLocaleString('en-US',{month:'long'});
- const pname=new Date(new Date().getFullYear(),new Date().getMonth()-2,1).toLocaleString('en-US',{month:'long'});
- el('sub').textContent=`${mname} at a glance`;
- el('pt').textContent=`${mname} spending by category`;
+ periodOptions();
+ const R=rangeOf(PERIOD),tx=TX.filter(t=>vis(t.who));
+ const cur=tx.filter(t=>inR(t,R.from,R.to)),prev=tx.filter(t=>inR(t,R.pfrom,R.pto));
+ el('sub').textContent=`${R.label} at a glance`;
+ el('pt').textContent=`${R.label}: spending by category`;
  const A=ACCTS.filter(a=>vis(a.o)),tot=t=>A.filter(a=>a.t===t).reduce((s,a)=>s+a.b,0);
- const nw=A.reduce((s,a)=>s+a.b,0),ls=sum(last),ps=sum(prev),chg=ps?(ls-ps)/ps*100:0;
- const inc=INC?(who==='All'?INC.Me+INC.Husband:INC[who]):who==='All'?14200:who==='Me'?7600:6600;
+ const nw=A.reduce((s,a)=>s+a.b,0),ls=sum(cur),ps=sum(prev),chg=ps?(ls-ps)/ps*100:0;
+ const minc=INC?(who==='All'?INC.Me+INC.Husband:INC[who]):who==='All'?14200:who==='Me'?7600:6600,inc=minc*R.partial;
  el('kpis').innerHTML=[
   [fmt(nw),'Net worth'],
-  [fmt(ls),`Spent in ${mname}<br><span class="${chg>0?'up':'down'}">${chg>0?'▲':'▼'} ${Math.abs(chg).toFixed(0)}% vs ${pname}</span>`],
+  [fmt(ls),`Spent in ${esc(R.inLabel)}${ps?`<br><span class="${chg>0?'up':'down'}">${chg>0?'▲':'▼'} ${Math.abs(chg).toFixed(0)}% vs ${esc(R.cmp)}</span>`:''}`],
   [fmt(tot('Cash')),'Cash on hand'],
-  inc>0?[Math.round(Math.max(0,(inc-ls)/inc*100))+'%',`Saved in ${mname}<br><span>of ${fmt(inc)} income (estimate)</span>`]:['—',`Saved in ${mname}<br><span>Add monthly incomes in <a href="/settings">Settings</a></span>`]
+  minc>0?[Math.round(Math.max(0,(inc-ls)/inc*100))+'%',`Saved in ${esc(R.inLabel)}<br><span>of ${fmt(inc)} income (estimate)</span>`]:['—',`Saved in ${esc(R.inLabel)}<br><span>Add monthly incomes in <a href="/settings">Settings</a></span>`]
  ].map(k=>`<div class="card kpi"><b>${k[0]}</b><span>${k[1]}</span></div>`).join('');
- // donut
- const cats=Object.entries(by(last,'cat')).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]),pc=by(prev,'cat');
- let a0=0,paths='';
- cats.forEach(([c,v],i)=>{const a1=a0+v/ls*2*Math.PI;paths+=`<path d="${arc(a0,Math.min(a1,a0+6.2831))}" stroke="${COLORS[i%10]}" stroke-width="30" fill="none" data-i="${i}"><title>${esc(c)}: ${fmt(v)}</title></path>`;a0=a1});
- el('donut').innerHTML=paths+`<text x="100" y="98" text-anchor="middle" font-size="22" font-weight="800" fill="currentColor" id="dc">${fmt(ls)}</text><text x="100" y="116" text-anchor="middle" font-size="11" fill="var(--mute)" id="dl">total spend</text>`;
- el('legend').innerHTML=cats.map(([c,v],i)=>{const d=pc[c]?(v-pc[c])/pc[c]*100:null;
-  return `<li data-i="${i}"><span class="dot" style="background:${COLORS[i%10]}"></span><span>${esc(c)}</span><span>${fmt(v)}</span><span class="d ${d>0?'up':'down'}">${d===null?'new':(d>0?'+':'')+d.toFixed(0)+'%'}</span></li>`}).join('');
- const hl=i=>{document.querySelectorAll('#donut path').forEach(p=>p.style.opacity=i==null||p.dataset.i==i?1:.25);
-  el('dc').textContent=i==null?fmt(ls):fmt(cats[i][1]);el('dl').textContent=i==null?'total spend':cats[i][0]+' · '+(cats[i][1]/ls*100).toFixed(0)+'%'};
- document.querySelectorAll('#legend li,#donut path').forEach(n=>{n.onmouseenter=()=>hl(+n.dataset.i);n.onmouseleave=()=>hl(null)});
+
+ // donut: categories grouped (top 8 by color, the rest as Other); legend names every category
+ const byCat=by(cur,'cat'),pc=by(prev,'cat');
+ const groups={};Object.entries(byCat).forEach(([c,v])=>{if(v>0){const g=groupOf(c);groups[g]=(groups[g]||0)+v}});
+ const gl=Object.entries(groups).sort((a,b)=>(a[0]===OTHER)-(b[0]===OTHER)||b[1]-a[1]),gt=gl.reduce((s,x)=>s+x[1],0);
+ const gap=gl.length>1?0.025:0;let a0=0,paths='';
+ gl.forEach(([g,v])=>{const span=v/gt*2*Math.PI,a1=a0+span;
+  paths+=`<path d="${arc(a0+gap/2,Math.max(a0+gap/2+0.001,Math.min(a1-gap/2,a0+6.2831)))}" style="stroke:${colorOf(g)}" stroke-width="30" fill="none" data-g="${esc(g)}" tabindex="0" role="button" aria-label="${esc(nameOf(g))}: ${fmt(v)}, ${(v/gt*100).toFixed(0)}%" aria-pressed="${selCat===g}"><title>${esc(nameOf(g))}: ${fmt(v)}</title></path>`;a0=a1});
+ el('donut').innerHTML=(gl.length?paths:`<circle cx="100" cy="100" r="80" fill="none" style="stroke:var(--line)" stroke-width="30"/>`)+`<text x="100" y="98" text-anchor="middle" font-size="22" font-weight="800" fill="currentColor" id="dc"></text><text x="100" y="116" text-anchor="middle" font-size="11" fill="var(--mute)" id="dl"></text>`;
+ const cats=Object.entries(byCat).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);
+ el('legend').innerHTML=cats.map(([c,v])=>{const d=pc[c]>0?(v-pc[c])/pc[c]*100:null;
+  return `<li><button data-c="${esc(c)}" aria-pressed="${selCat===c}"><span class="dot" style="background:${colorOf(groupOf(c))}"></span><span>${esc(c)}</span><span class="num">${fmt(v)}</span><span class="d ${d>0?'up':'down'}">${d===null?'new':(d>0?'+':'')+d.toFixed(0)+'%'}</span></button></li>`}).join('')||'<li class="note">No spending in this period.</li>';
+ const selG=selCat==null?null:selCat===OTHER?OTHER:groupOf(selCat);
+ // Center text: the hovered slice, else the selected category, else the total.
+ const hl=g=>{const f=g??selG;document.querySelectorAll('#donut path[data-g]').forEach(p=>p.style.opacity=f==null||p.dataset.g===f?1:.25);
+  let v=ls,lab='total spend';
+  if(g!=null){v=groups[g]||0;lab=nameOf(g)}else if(selCat!=null){v=selCat===OTHER?groups[OTHER]||0:byCat[selCat]||0;lab=nameOf(selCat)}
+  el('dc').textContent=fmt(v);el('dl').textContent=lab==='total spend'?lab:`${lab} · ${gt?(Math.max(0,v)/gt*100).toFixed(0):0}%`};
+ hl(null);
+ document.querySelectorAll('#donut path[data-g]').forEach(p=>{p.onmouseenter=()=>hl(p.dataset.g);p.onmouseleave=()=>hl(null);
+  p.onclick=()=>select(selCat===p.dataset.g?null:p.dataset.g);p.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();p.onclick()}}});
+ document.querySelectorAll('#legend button').forEach(b=>{b.onmouseenter=()=>hl(groupOf(b.dataset.c));b.onmouseleave=()=>hl(null);b.onclick=()=>select(selCat===b.dataset.c?null:b.dataset.c)});
+
  // insight
  const gr=cats.map(([c,v])=>[c,v-(pc[c]||0),pc[c]]).filter(x=>x[2]).sort((a,b)=>b[1]-a[1])[0];
  const disc=cats.filter(([c])=>!['Housing','Utilities'].includes(c)).reduce((s,x)=>s+x[1],0);
- el('insight').innerHTML=`<b>Worth a look:</b> ${gr&&gr[1]>0?`${esc(gr[0])} rose ${fmt(gr[1])} from ${pname}. `:''}${ls>0?`${fmt(disc)} (${(disc/ls*100).toFixed(0)}%) of the month went to flexible spending, not housing or utilities.`:`No spending recorded for ${mname} yet.`}`;
- // merchants
- const mm=Object.entries(by(last,'desc')).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]).slice(0,7);
- const cnt=last.reduce((m,x)=>(m[x.desc]=(m[x.desc]||0)+1,m),{});
- el('merch').innerHTML=mm.map(([m,v])=>`<div class="row"><span>${esc(m)} <small>${cnt[m]} charge${cnt[m]>1?'s':''}</small></span><b>${fmt(v)}</b></div>`).join('')
-  +(last.length?`<p class="note">Biggest single charge: ${(l=>esc(l.desc)+' '+fmt(l.amt))(last.reduce((a,b)=>b.amt>a.amt?b:a,last[0]))}</p>`:'');
- // accounts
- const groups=['Cash','Investments','Property','Credit cards','Loans'];
- el('accts').innerHTML=groups.map(g=>{const rows=A.filter(a=>a.t===g);return rows.length?`<div class="grp"><span>${g}</span><span>${fmt(tot(g))}</span></div>`+rows.map(a=>`<div class="row"><span>${esc(a.n)} <small>${a.o==='Both'?'Joint':P[a.o]}</small></span><span>${fmt(a.b)}</span></div>`).join(''):''}).join('');
- // investments + mortgage
- const inv=A.filter(a=>a.t==='Investments'),it=inv.reduce((s,a)=>s+a.b,0),mx={};
- inv.forEach(a=>Object.entries(a.mix||{Other:1}).forEach(([k,v])=>mx[k]=(mx[k]||0)+a.b*v));
- const mc={Stocks:COLORS[0],Bonds:COLORS[1],Cash:COLORS[3],Other:COLORS[7]};
- let h=it?`<div class="grp"><span>Portfolio mix</span><span>${fmt(it)}</span></div><div class="bar">${Object.entries(mx).map(([k,v])=>`<i style="width:${v/it*100}%;background:${mc[k]}"></i>`).join('')}</div>`+Object.entries(mx).map(([k,v])=>`<div class="row"><span><span class="dot" style="display:inline-block;background:${mc[k]};margin-right:6px"></span>${k}</span><span>${(v/it*100).toFixed(0)}%</span></div>`).join(''):'';
- const mg=A.find(a=>a.t==='Loans'&&/mortgage/i.test(a.n));
- if(mg){const paid=(mg.orig+mg.b)/mg.orig*100,eq=tot('Property')+mg.b;
-  h+=`<div class="grp" style="margin-top:18px"><span>Mortgage</span><span>${fmt(-mg.b)} left</span></div><div class="bar"><i style="width:${paid}%;background:var(--accent)"></i></div>
-  <div class="row"><span>Paid off</span><span>${paid.toFixed(0)}% of ${fmt(mg.orig)}</span></div><div class="row"><span>Rate and payment</span><span>${mg.rate}% · ${fmt(mg.pay)}/mo</span></div><div class="row"><span>Home equity</span><span>${fmt(eq)}</span></div>`}
- el('inv').innerHTML=h||'<p class="note">No investment accounts for this view.</p>';
+ el('insight').innerHTML=`<b>Worth a look:</b> ${gr&&gr[1]>0?`${esc(gr[0])} rose ${fmt(gr[1])} from ${esc(R.cmp)}. `:''}${ls>0?`${fmt(disc)} (${(disc/ls*100).toFixed(0)}%) went to flexible spending, not housing or utilities.`:`No spending recorded for ${esc(R.inLabel)} yet.`}`;
+
+ renderSide(cur,R,gt);
+ renderTrend(tx,R);
+ renderTx(tx,R);
+
  // budgets (household amounts; a single person’s view shows half)
  const sh=who==='All'?1:.5;let over=0,tb=0;
  el('bud').innerHTML=cats.map(([c,v])=>{const b=BUD[c]!=null?BUD[c]*sh:null;const r=b?v/b:0;if(b){tb+=b;if(r>1)over++}
   const col=!b?'var(--mute)':r>1?'var(--up)':r>.85?'#e0a030':'var(--down)';
   return `<div style="margin-bottom:10px"><div class="row" style="border:0;padding:0"><span>${esc(c)}</span><button class="btn lnk" data-c="${esc(c)}">${b?fmt(v)+' of '+fmt(b):fmt(v)+' · set budget'}</button></div><div class="bar" style="margin:4px 0"><i style="width:${b?Math.min(100,r*100):0}%;background:${col}"></i></div></div>`}).join('');
- el('budsum').textContent=`${fmt(ls)} spent of ${fmt(tb)} budgeted. ${over?over+' categor'+(over>1?'ies':'y')+' over budget.':'Nothing over budget.'} Tap an amount to change it.`;
+ el('budsum').textContent=`${fmt(ls)} spent in ${R.inLabel} of ${fmt(tb)} budgeted per month. ${over?over+' categor'+(over>1?'ies':'y')+' over budget.':'Nothing over budget.'} Tap an amount to change it.`;
  document.querySelectorAll('#bud .lnk').forEach(b=>b.onclick=()=>{const v=prompt('Monthly budget for '+b.dataset.c+' (household total)',BUD[b.dataset.c]||'');if(v===null)return;const n=parseFloat(v.replace(/[$,]/g,''));if(!isNaN(n)){BUD[b.dataset.c]=n/(who==='All'?1:.5);render()}});
- // recurring: charged once in each of the last two months
+ // recurring: charged once in each of the last two full months (independent of the period picker)
+ const nowM=ym(new Date()),lastF=tx.filter(t=>ym(t.date)===nowM-1),prevF=tx.filter(t=>ym(t.date)===nowM-2);
  const grp=a=>a.reduce((m,x)=>((m[x.desc]=m[x.desc]||[]).push(x),m),{});
- const g1=grp(last),g2=grp(prev),td=new Date();
- const rec=Object.keys(g1).filter(k=>g1[k].length===1&&g2[k]&&g2[k].length===1).map(k=>{const x=g1[k][0],d=x.date.getDate();let nd=new Date(td.getFullYear(),td.getMonth(),d);if(nd<td)nd=new Date(td.getFullYear(),td.getMonth()+1,d);
+ const g1=grp(lastF),g2=grp(prevF),td=new Date();
+ const rec=Object.keys(g1).filter(k=>g1[k].length===1&&g2[k]&&g2[k].length===1&&g1[k][0].amt>0).map(k=>{const x=g1[k][0],d=x.date.getDate();let nd=new Date(td.getFullYear(),td.getMonth(),d);if(nd<td)nd=new Date(td.getFullYear(),td.getMonth()+1,d);
   return{n:k,a:x.amt,nd,vary:Math.abs(x.amt-g2[k][0].amt)/g2[k][0].amt>.05}}).sort((a,b)=>a.nd-b.nd);
- const rt=rec.reduce((s,x)=>s+x.a,0);
- el('recsum').textContent=rec.length?`${rec.length} bills, about ${fmt(rt)} a month${ls>0?` (${(rt/ls*100).toFixed(0)}% of spending)`:''}. Next due dates are estimated.`:'No repeating charges found yet. Import at least two months of transactions.';
+ const rt=rec.reduce((s,x)=>s+x.a,0),lf=sum(lastF);
+ el('recsum').textContent=rec.length?`${rec.length} bills, about ${fmt(rt)} a month${lf>0?` (${(rt/lf*100).toFixed(0)}% of last month’s spending)`:''}. Next due dates are estimated.`:'No repeating charges found yet. Import at least two months of transactions.';
  el('rec').innerHTML=rec.map(x=>`<div class="row"><span>${esc(x.n)} <small>${x.nd.toLocaleDateString('en-US',{month:'short',day:'numeric'})}${x.vary?' · amount varies':''}</small></span><b>${fmt(x.a)}</b></div>`).join('');
+ // accounts
+ const groupsA=['Cash','Investments','Property','Credit cards','Loans'];
+ el('accts').innerHTML=groupsA.map(g=>{const rows=A.filter(a=>a.t===g);return rows.length?`<div class="grp"><span>${g}</span><span>${fmt(tot(g))}</span></div>`+rows.map(a=>`<div class="row"><span>${esc(a.n)} <small>${a.o==='Both'?'Joint':P[a.o]}</small></span><span>${fmt(a.b)}</span></div>`).join(''):''}).join('');
+ // investments + mortgage
+ const inv=A.filter(a=>a.t==='Investments'),it=inv.reduce((s,a)=>s+a.b,0),mx={};
+ inv.forEach(a=>Object.entries(a.mix||{Other:1}).forEach(([k,v])=>mx[k]=(mx[k]||0)+a.b*v));
+ const mc={Stocks:'var(--c1)',Bonds:'var(--c2)',Cash:'var(--c3)',Other:'var(--cother)'};
+ let h=it?`<div class="grp"><span>Portfolio mix</span><span>${fmt(it)}</span></div><div class="bar">${Object.entries(mx).map(([k,v])=>`<i style="width:${v/it*100}%;background:${mc[k]||'var(--cother)'}"></i>`).join('')}</div>`+Object.entries(mx).map(([k,v])=>`<div class="row"><span><span class="dot" style="display:inline-block;background:${mc[k]||'var(--cother)'};margin-right:6px"></span>${esc(k)}</span><span>${(v/it*100).toFixed(0)}%</span></div>`).join(''):'';
+ const mg=A.find(a=>a.t==='Loans'&&/mortgage/i.test(a.n));
+ if(mg){const paid=(mg.orig+mg.b)/mg.orig*100,eq=tot('Property')+mg.b;
+  h+=`<div class="grp" style="margin-top:18px"><span>Mortgage</span><span>${fmt(-mg.b)} left</span></div><div class="bar"><i style="width:${paid}%;background:var(--accent)"></i></div>
+  <div class="row"><span>Paid off</span><span>${paid.toFixed(0)}% of ${fmt(mg.orig)}</span></div><div class="row"><span>Rate and payment</span><span>${esc(mg.rate)}% · ${fmt(mg.pay)}/mo</span></div><div class="row"><span>Home equity</span><span>${fmt(eq)}</span></div>`}
+ el('inv').innerHTML=h||'<p class="note">No investment accounts for this view.</p>';
  el('who').innerHTML=['All','Me','Husband'].map(k=>`<button aria-pressed="${who===k}" data-k="${k}">${k==='All'?'Together':P[k]}</button>`).join('');
  document.querySelectorAll('#who button').forEach(b=>b.onclick=()=>{who=b.dataset.k;render()});
  el('banner').hidden=custom;el('reset').hidden=!custom||SERVER;
 }
+
+// Right-hand card: top merchants, or the selected category's breakdown
+function renderSide(cur,R,gt){
+ if(selCat==null){
+  const mm=Object.entries(by(cur,'desc')).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]).slice(0,7);
+  const cnt=cur.reduce((m,x)=>(m[x.desc]=(m[x.desc]||0)+1,m),{});
+  el('side').innerHTML=`<h2>Top merchants</h2>`+(mm.map(([m,v])=>`<div class="row"><span>${esc(m)} <small>${cnt[m]} charge${cnt[m]>1?'s':''}</small></span><b>${fmt(v)}</b></div>`).join('')||'<p class="note">No spending in this period.</p>')
+   +(cur.length?`<p class="note">Biggest single charge: ${(l=>esc(l.desc)+' '+fmt(l.amt))(cur.reduce((a,b)=>b.amt>a.amt?b:a,cur[0]))}</p>`:'');
+  return}
+ const list=cur.filter(inSel),total=sum(list),col=selCat===OTHER?'var(--cother)':colorOf(groupOf(selCat));
+ const mer=Object.entries(by(list,'desc')).sort((a,b)=>b[1]-a[1]),top=mer.slice(0,5),mx=Math.max(1,...top.map(x=>x[1]));
+ const big=[...list].sort((a,b)=>b.amt-a.amt).slice(0,8);
+ el('side').innerHTML=`<div class="hd"><h2><span class="dot" style="display:inline-block;background:${col};margin-right:6px"></span>${esc(nameOf(selCat))}</h2><button class="x" id="clr" aria-label="Back to top merchants">✕ Clear</button></div>
+  <p class="note" style="margin:0 0 4px">${esc(R.label)}: <b>${fmt(total)}</b>${gt>0&&total>0?` · ${(total/gt*100).toFixed(0)}% of spending`:''} · ${list.length} transaction${list.length===1?'':'s'}</p>
+  ${list.length?`<div class="sect">Where it went</div>${top.map(([m,v])=>`<div class="meter"><span title="${esc(m)}">${esc(m)}</span><span class="track" aria-hidden="true"><i style="width:${Math.max(0,v/mx*100)}%;background:${col}"></i></span><span class="num">${fmt(v)}${total>0?` <small style="color:var(--mute)">${(v/total*100).toFixed(0)}%</small>`:''}</span></div>`).join('')}
+  <div class="sect">Largest transactions</div>${big.map(t=>`<div class="row"><span>${esc(t.desc)} <small>${day(t.date)}${selCat===OTHER?' · '+esc(t.cat):''}${t.acct?' · '+esc(t.acct):''}</small></span><b class="num">${fmt2(t.amt)}</b></div>`).join('')}
+  <button class="btn lnk" id="seeall" style="margin-top:10px">See all ${list.length} in Transactions</button>`:'<p class="note">Nothing in this category for this period.</p>'}`;
+ el('clr').onclick=()=>select(null);
+ const sa=el('seeall');if(sa)sa.onclick=()=>el('txsec').scrollIntoView({behavior:'smooth',block:'start'})}
+
+// Monthly trend: one series (all spending, or the selected category), one hue; the period's month emphasized.
+function renderTrend(tx,R){
+ const box=el('trend'),W=Math.max(280,box.clientWidth||600),narrow=W<560;
+ const nowM=ym(new Date()),data=tx.filter(inSel);
+ const first=data.length?Math.min(...data.map(t=>ym(t.date))):nowM,n=Math.min(narrow?12:24,nowM-first+1);
+ const months=[];for(let v=nowM-n+1;v<=nowM;v++)months.push({v,d:new Date(Math.floor(v/12),v%12,1),amt:0});
+ const idx=Object.fromEntries(months.map((m,i)=>[m.v,i]));
+ data.forEach(t=>{const i=idx[ym(t.date)];if(i!=null)months[i].amt+=t.amt});
+ const col=selCat==null?'var(--accent)':selCat===OTHER?'var(--cother)':colorOf(groupOf(selCat));
+ el('trt').textContent=selCat==null?'Spending by month':`${nameOf(selCat)} by month`;
+ const full=months.slice(0,-1).filter(m=>m.v>=first),avg=full.length?full.reduce((s,m)=>s+m.amt,0)/full.length:0;
+ el('trsub').textContent=full.length?`Average ${fmt(avg)} a month over the last ${full.length} full month${full.length===1?'':'s'}. ${MONTH(months.at(-1).d)} is so far. Tap a month to look at it.`:'Trends appear once there is more than one month of data.';
+ const H=200,padL=48,padR=8,padT=22,padB=26,ph=H-padT-padB,pw=W-padL-padR,band=pw/months.length,bw=Math.min(24,band*0.62);
+ const mxv=Math.max(0,...months.map(m=>m.amt)),mnv=Math.min(0,...months.map(m=>m.amt));
+ const step=(()=>{const raw=(mxv-mnv)/4||1,p=10**Math.floor(Math.log10(raw)),f=raw/p;return(f<=1?1:f<=2?2:f<=2.5?2.5:f<=5?5:10)*p})();
+ const top=Math.ceil(mxv/step)*step||step,bot=Math.floor(mnv/step)*step,y=v=>padT+(top-v)/(top-bot)*ph;
+ let g='';for(let v=bot;v<=top+1e-9;v+=step)g+=`<line x1="${padL}" x2="${W-padR}" y1="${y(v)}" y2="${y(v)}" style="stroke:var(--line)" stroke-width="1"/><text x="${padL-6}" y="${y(v)+4}" text-anchor="end" font-size="11" fill="var(--mute)" style="font-variant-numeric:tabular-nums">${fmtK(v)}</text>`;
+ const emph=R.month,labelEvery=band<34?2:1;let bars='',lab='';
+ months.forEach((m,i)=>{const cx=padL+band*i+band/2,x=cx-bw/2,y0=y(0),y1=y(m.amt),h=Math.abs(y1-y0),r=Math.min(4,h);
+  const up=m.amt>=0,partial=m.v===nowM,on=emph==null||m.v===emph;
+  const d=h<0.5?'':up?`M${x} ${y0}V${y1+r}Q${x} ${y1} ${x+r} ${y1}H${x+bw-r}Q${x+bw} ${y1} ${x+bw} ${y1+r}V${y0}Z`:`M${x} ${y0}V${y1-r}Q${x} ${y1} ${x+r} ${y1}H${x+bw-r}Q${x+bw} ${y1} ${x+bw} ${y1-r}V${y0}Z`;
+  const name=m.d.toLocaleString('en-US',{month:'long',year:'numeric'})+(partial?' (so far)':'');
+  bars+=`<rect class="hit" x="${padL+band*i}" y="${padT}" width="${band}" height="${ph}" tabindex="0" role="button" data-i="${i}" aria-label="${esc(name)}: ${fmt(m.amt)}"/><path d="${d}" style="fill:${on?col:'var(--cmute)'}" ${partial&&on?'fill-opacity=".5"':''} pointer-events="none"/>`;
+  if(i%labelEvery===(months.length-1)%labelEvery){const yr=m.d.getMonth()===0||i===0;lab+=`<text x="${cx}" y="${H-8}" text-anchor="middle" font-size="11" fill="var(--mute)">${m.d.toLocaleString('en-US',{month:'short'})}${yr?` ’${String(m.d.getFullYear()).slice(2)}`:''}</text>`}
+  if(emph!=null&&m.v===emph&&m.amt)lab+=`<text x="${cx}" y="${(up?y1-6:y1+14)}" text-anchor="middle" font-size="11" font-weight="600" fill="currentColor">${fmtK(m.amt)}</text>`});
+ box.innerHTML=`<svg viewBox="0 0 ${W} ${H}" height="${H}" role="group" aria-label="${esc(el('trt').textContent)}">${g}<line x1="${padL}" x2="${W-padR}" y1="${y(0)}" y2="${y(0)}" style="stroke:var(--mute)" stroke-width="1"/>${bars}${lab}</svg><div class="tip" id="tip" hidden></div>`;
+ const tip=el('tip'),show=i=>{const m=months[i];tip.innerHTML=`<b>${fmt(m.amt)}</b><span>${esc(m.d.toLocaleString('en-US',{month:'long',year:'numeric'}))}${m.v===nowM?' · so far':''}</span>`;tip.hidden=false;
+  const sx=box.clientWidth/W;tip.style.left=(padL+band*i+band/2)*sx+'px';tip.style.top=Math.min(y(m.amt),y(0))*sx-8+'px'};
+ box.querySelectorAll('.hit').forEach(h=>{const i=+h.dataset.i;h.onpointerenter=h.onfocus=()=>show(i);h.onpointerleave=h.onblur=()=>tip.hidden=true;
+  h.onclick=()=>{const m=months[i];PERIOD=m.v===nowM?'mtd':`${m.d.getFullYear()}-${String(m.d.getMonth()+1).padStart(2,'0')}`;txShown=50;render()};
+  h.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();h.onclick()}}});
+ el('trtable').innerHTML=`<table class="tv"><thead><tr><th>Month</th><th>${esc(el('trt').textContent.replace(' by month',''))}</th></tr></thead><tbody>${[...months].reverse().map(m=>`<tr><td>${esc(m.d.toLocaleString('en-US',{month:'long',year:'numeric'}))}${m.v===nowM?' (so far)':''}</td><td>${fmt2(m.amt)}</td></tr>`).join('')}</tbody></table>`}
+
+// Transactions list: the period (or all dates), the selected category, a search, a sort
+function renderTx(tx,R){
+ const q=el('q').value.trim().toLowerCase(),all=el('alld').checked,sort=el('tsort').value;
+ const cats=[...new Set(tx.map(t=>t.cat))].sort();
+ el('tcat').innerHTML=`<option value="">All categories</option>`+cats.map(c=>`<option value="${esc(c)}"${selCat===c?' selected':''}>${esc(c)}</option>`).join('')+(Object.keys(CAT_SLOT).length&&cats.some(c=>groupOf(c)===OTHER)?`<option value="${OTHER}"${selCat===OTHER?' selected':''}>Other (smaller categories)</option>`:'');
+ let list=tx.filter(t=>(all||inR(t,R.from,R.to))&&inSel(t)&&(!q||`${t.desc} ${t.acct} ${t.cat}`.toLowerCase().includes(q)));
+ list.sort(sort==='amt'?(a,b)=>b.amt-a.amt:(a,b)=>b.date-a.date||b.amt-a.amt);
+ el('txt').textContent=`Transactions${selCat?` · ${nameOf(selCat)}`:''}`;
+ el('txsum').textContent=`${all?'All dates':R.label} · ${list.length} · ${fmt2(sum(list))}`;
+ const yr=new Date().getFullYear();
+ el('txlist').innerHTML=list.slice(0,txShown).map(t=>`<div class="txrow"><span class="dt">${t.date.getFullYear()===yr?day(t.date):t.date.toLocaleDateString('en-US',{month:'short',year:'2-digit'})}</span><span class="m">${esc(t.desc)}<small>${esc(t.cat)}${t.acct?' · '+esc(t.acct):''} · ${t.who==='Both'?'Joint':P[t.who]}</small></span><span class="num${t.amt<0?' neg':''}">${fmt2(t.amt)}</span></div>`).join('')||'<p class="note">No transactions match.</p>';
+ const more=el('more');more.hidden=list.length<=txShown;more.textContent=`Show more (${list.length-txShown} left)`}
+el('period').onchange=e=>{PERIOD=e.target.value;txShown=50;render()};
+el('tcat').onchange=e=>select(e.target.value||null);
+el('q').oninput=()=>{txShown=50;render()};
+el('tsort').onchange=el('alld').onchange=()=>{txShown=50;render()};
+el('more').onclick=()=>{txShown+=50;render()};
+let rz;window.addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(render,150)});
 // CSV import: columns date, description, amount, category, account, person (spending as positive amounts)
 function csv(t){const rows=[];let r=[],c='',q=false;for(let i=0;i<t.length;i++){const ch=t[i];
  if(q){if(ch==='"'&&t[i+1]==='"'){c+='"';i++}else if(ch==='"')q=false;else c+=ch}
@@ -228,9 +416,9 @@ document.getElementById('file').onchange=async e=>{
   return{date:d,desc:de>=0?r[de].trim():'Unknown',amt:negSpend?-a:a,skip:(ti>=0&&/^payment/i.test(r[ti]||''))||((negSpend?-a:a)<0&&/payment|thank you|autopay|transfer/i.test(de>=0?r[de]:'')),...(c=>({cat:c||'Uncategorized',unc:!c}))(ca>=0&&/\S/.test(r[ca]||'')&&!/^uncat/i.test(r[ca].trim())?r[ca].trim():''),acct:ac>=0?r[ac]:'',who:p}})
   .filter(t=>!isNaN(t.date)&&!isNaN(t.amt)&&t.amt!==0&&!t.skip);
  if(!out.length){alert('No usable rows found.');return}
- TX=out;custom=true;who='All';render();e.target.value='';
+ TX=out;custom=true;who='All';CAT_SLOT={};selCat=null;render();e.target.value='';
 };
-document.getElementById('reset').onclick=()=>{seed=7;TX=sample();custom=false;who='All';render()};
+document.getElementById('reset').onclick=()=>{seed=7;TX=sample();custom=false;who='All';CAT_SLOT={};selCat=null;render()};
 // Data feed: JSON in the format described in feed-spec.md, loaded from a file or from /api/finances on the same site
 function applyFeed(d){
  const pm=s=>/husband/i.test(s||'')?'Husband':/joint|both|shared/i.test(s||'')?'Both':'Me';
@@ -238,7 +426,7 @@ function applyFeed(d){
  if(d.accounts)ACCTS=d.accounts.map(a=>({n:a.name,t:ty[a.type]||a.type,o:pm(a.owner),b:a.balance,mix:a.type==='investment'?(a.allocation||{Other:1}):undefined,orig:a.originalBalance||-a.balance,rate:a.rate??'—',pay:a.payment||0}));
  if(d.transactions){TX=d.transactions.map(t=>({date:parseDate(t.date),desc:t.description,amt:Number(t.amount),...(c=>({cat:c||'Uncategorized',unc:!c}))(t.category),acct:t.account||'',who:pm(t.person)})).filter(t=>!isNaN(t.date)&&!isNaN(t.amt)&&t.amt!==0);custom=true}
  if(d.monthlyIncome)INC={Me:d.monthlyIncome.me||0,Husband:d.monthlyIncome.husband||0};
- who='All';render()}
+ CAT_SLOT={};if(selCat&&selCat!==OTHER&&!TX.some(t=>t.cat===selCat))selCat=null;render()}
 const getJSON=u=>fetch(u,{credentials:'same-origin'}).then(r=>r.ok&&/json/.test(r.headers.get('content-type')||'')?r.json():null).catch(()=>null);
 const loadFeed=()=>getJSON('/api/finances').then(d=>{if(!d)return;SERVER=true;applyFeed(d);
  // Served from the backend: the offline import tools aren't needed.
