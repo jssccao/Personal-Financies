@@ -422,3 +422,49 @@ def find_transactions(session: Session, q: str, limit: int = 50) -> list[Transac
     stmt = (select(Transaction).join(Account).options(joinedload(Transaction.account).joinedload(Account.item))
             .where(Account.hidden.is_(False), cond).order_by(Transaction.date.desc(), Transaction.id.desc()).limit(limit))
     return list(session.scalars(stmt).unique())
+
+
+def search_merchants(session: Session, q: str, limit: int = 40) -> list[dict]:
+    """Merchants whose name (or the bank's description) contains `q`, over all
+    dates, with how their transactions are categorized now. Biggest first."""
+    q = q.strip()
+    if not q:
+        return []
+    stmt = (select(Transaction).join(Account).options(joinedload(Transaction.account))
+            .where(Account.hidden.is_(False), Transaction.merchant.ilike(f"%{q}%") | Transaction.name.ilike(f"%{q}%")))
+    hidden = hidden_transaction_ids(session)
+    rows: dict[str, dict] = {}
+    for t in session.scalars(stmt).unique():
+        if not is_shown(t, hidden):
+            continue
+        k = merchant_key(t.merchant)
+        r = rows.setdefault(k, {"merchant": t.merchant, "key": k, "count": 0, "total": 0.0, "first": t.date,
+                                "last": t.date, "now": {}, "manual": 0, "spending": 0})
+        r["count"] += 1
+        r["first"], r["last"] = min(r["first"], t.date), max(r["last"], t.date)
+        label = "Not spending" if t.excluded else t.category
+        r["now"][label] = r["now"].get(label, 0) + 1
+        if not t.excluded:
+            r["total"] += t.amount
+            r["spending"] += 1
+        if t.manual_category:
+            r["manual"] += 1
+    out = sorted(rows.values(), key=lambda r: (-abs(r["total"]), r["merchant"].casefold()))[:limit]
+    for r in out:
+        r["now"] = sorted(r["now"].items(), key=lambda x: -x[1])
+        r["category"] = r["now"][0][0]
+    return out
+
+
+def priority_to_win(session: Session, merchant_pattern: str, base: int = 60) -> int:
+    """A priority high enough for a new rule to beat every rule that currently
+    categorizes this merchant's transactions (e.g. the built-in 'costco' rule)."""
+    rules = load_rules(session)
+    best = base
+    for t in session.scalars(select(Transaction).options(joinedload(Transaction.account))).unique():
+        if merchant_key(t.merchant) != merchant_pattern:
+            continue
+        r = match_rule(rules, t)
+        if r is not None and r.pattern != merchant_pattern:
+            best = max(best, r.priority + 1)
+    return min(best, 1000)

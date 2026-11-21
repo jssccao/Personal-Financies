@@ -94,9 +94,27 @@
  {% endif %}
 </div>
 
-<div class="card">
+<div class="card" id="merchants">
  <h2>Change a merchant's category</h2>
- <p class="mute">Merchants you've spent at in the last 3 months, biggest first. Changing one adds a rule.</p>
+ <p class="mute">Search for a merchant, then pick a category: all its transactions change, on every date, now and in future syncs. (Transactions you set one at a time keep theirs.)</p>
+ <form method="get" action="/categories#merchants" class="row" style="border:0">
+  <input type="hidden" name="since" value="{{ since }}">
+  <span style="flex:1 1 200px"><input type="text" name="m" value="{{ mq }}" placeholder="Merchant name, e.g. costco" aria-label="Search merchants"></span>
+  <button class="btn small primary" type="submit">Search</button>
+  {% if mq %}<a class="btn small" href="/categories#merchants">Clear</a>{% endif %}
+ </form>
+ {% if mq %}
+ {% for m in mfound %}
+ <div class="row" data-pattern="{{ m.key }}" data-merchant="1">
+  <span><b>{{ m.merchant }}</b> <span class="mute">{{ m.count }}× · {{ m.total|money }} · {{ m.first|shortdate }}{% if m.first != m.last %} – {{ m.last|shortdate }}{% endif %}</span><br>
+   <span class="mute">Now: {% for name, n in m.now %}{{ name }}{% if m.now|length > 1 %} ({{ n }}){% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{% if m.manual %} · {{ m.manual }} set by hand{% endif %}</span></span>
+  {{ picker(m.category if m.category not in ("Not spending",) else "Uncategorized", m.merchant) }}
+ </div>
+ {% else %}
+ <p class="mute">No merchants match “{{ mq }}”.</p>
+ {% endfor %}
+ {% else %}
+ <p class="sect" style="margin-top:4px">Merchants from the last 3 months, biggest first</p>
  {% for m in merchants if m.category != "Uncategorized" %}
  <div class="row" data-pattern="{{ m.key }}">
   <span>{{ m.merchant }} <span class="mute">{{ m.count }}× · {{ m.total|money }} · {{ m.category }}{% if m.source == "plaid" %} (Plaid's guess){% endif %}</span></span>
@@ -105,6 +123,7 @@
  {% else %}
  <p class="mute">No spending in the last 3 months yet.</p>
  {% endfor %}
+ {% endif %}
 </div>
 
 <div class="card">
@@ -139,14 +158,14 @@
 <script nonce="{{ nonce }}">
 document.getElementById('since').onchange=()=>document.getElementById('sinceform').submit();
 try{const m=sessionStorage.getItem('catResult');if(m){toast(m);sessionStorage.removeItem('catResult')}}catch(e){}
-async function addRule(pattern,category,priority){
- const r=await api('/api/rules',{pattern,category,priority:priority||60});
- sessionStorage.setItem('catResult',`${r.pattern} → ${r.category}. ${r.changed} transaction${r.changed===1?'':'s'} updated.`);location.reload()}
+async function addRule(pattern,category,priority,merchant){
+ const r=await api('/api/rules',{pattern,category,priority:priority||60,merchant:!!merchant});
+ sessionStorage.setItem('catResult',`${r.pattern} → ${r.category}. ${r.changed} transaction${r.changed===1?'':'s'} updated.${r.kept?` ${r.kept} set by hand kept theirs.`:''}`);location.reload()}
 document.querySelectorAll('[data-pick]').forEach(sel=>sel.onchange=async()=>{
  let v=sel.value;if(!v)return;
  if(v==='__new'){v=(prompt('Name of the new category')||'').trim();if(!v){sel.value='';return}}
  sel.disabled=true;
- try{await addRule(sel.closest('[data-pattern]').dataset.pattern,v)}catch(e){toast(e.message);sel.disabled=false;sel.value=''}});
+ try{await addRule(sel.closest('[data-pattern]').dataset.pattern,v,60,true)}catch(e){toast(e.message);sel.disabled=false;sel.value=''}});
 document.getElementById('add').onclick=async()=>{
  const p=document.getElementById('np').value.trim();if(p.length<2){toast('Enter a pattern of at least 2 characters.');return}
  try{await addRule(p,document.getElementById('nc').value,+document.getElementById('npr').value)}catch(e){toast(e.message)}};

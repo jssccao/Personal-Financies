@@ -115,6 +115,7 @@ def categories_page(
     unc = cleaning.uncategorized_merchants(session, since=unc_since(since_key, date.today()))
     unc_all = cleaning.uncategorized_merchants(session) if since_key != "3y" else unc
     q = request.query_params.get("q", "").strip()[:100]
+    mq = request.query_params.get("m", "").strip()[:100]
     found = [{"id": t.id, "date": t.date, "amount": t.amount, "merchant": t.merchant, "description": t.name,
               "account": cleaning.account_label(t.account), "owner": t.account.owner, "category": t.category,
               "excluded": t.excluded, "reason": t.exclude_reason, "manual": t.manual_category, "pending": t.pending,
@@ -125,6 +126,7 @@ def categories_page(
         "categories": cats,
         "uncategorized": unc,
         "unc_ranges": UNC_RANGES, "since": since_key, "q": q, "found": found,
+        "mq": mq, "mfound": cleaning.search_merchants(session, mq) if mq else [],
         "by_hand": [{"id": t.id, "date": t.date, "amount": t.amount, "merchant": t.merchant, "description": t.name,
                      "account": cleaning.account_label(t.account), "owner": t.account.owner,
                      "manual": t.manual_category} for t in cleaning.set_by_hand(session)],
@@ -140,6 +142,8 @@ class RuleIn(BaseModel):
     pattern: str = Field(min_length=2, max_length=200)
     category: str = Field(min_length=1, max_length=50)
     priority: int = Field(default=60, ge=0, le=1000)
+    # Chosen for one merchant: make sure the rule wins over broader rules.
+    merchant: bool = False
 
 
 @router.post("/api/rules")
@@ -168,11 +172,17 @@ def rule_create(body: RuleIn, user: User = Depends(require_csrf), session: Sessi
     # Replace an existing rule with the same pattern rather than stacking them.
     for old in session.scalars(select(CategoryRule).where(CategoryRule.pattern == pattern)):
         session.delete(old)
-    session.add(CategoryRule(pattern=pattern, category=category, priority=body.priority))
+    session.flush()
+    priority = cleaning.priority_to_win(session, pattern, body.priority) if body.merchant else body.priority
+    session.add(CategoryRule(pattern=pattern, category=category, priority=priority))
     session.flush()
     changed = cleaning.reclassify(session)
+    from app.models import Transaction
+
+    kept = sum(1 for t in session.scalars(select(Transaction).where(Transaction.manual_category.is_not(None)))
+               if cleaning.merchant_key(t.merchant) == pattern) if body.merchant else 0
     session.commit()
-    return {"pattern": pattern, "category": category, "changed": changed}
+    return {"pattern": pattern, "category": category, "changed": changed, "kept": kept}
 
 
 @router.post("/api/rules/{rule_id}/delete")

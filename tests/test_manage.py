@@ -75,7 +75,7 @@ def test_categories_page_lists_uncategorized_and_merchants(web, txns):
 
 def test_assigning_a_category_creates_a_rule(web, txns):
     r = web.post("/api/rules", json={"pattern": "mystery shop", "category": "Shopping"}, headers=as_(ME))
-    assert r.json() == {"pattern": "mystery shop", "category": "Shopping", "changed": 2}
+    assert r.json() == {"pattern": "mystery shop", "category": "Shopping", "changed": 2, "kept": 0}
     assert "Everything is categorized" in web.get("/categories", headers=as_(ME)).text
     # Changing it again replaces the rule instead of adding a second one
     web.post("/api/rules", json={"pattern": "Mystery Shop", "category": "household"}, headers=as_(ME))
@@ -321,3 +321,46 @@ def test_category_menus_are_alphabetical(web, txns):
     assert 'value="Exclude">Exclude' in menu  # Exclude stays at the end
     listed = re.findall(r'data-rename="([^"]+)"', page)
     assert listed == sorted(listed, key=str.casefold)
+
+
+@pytest.fixture
+def costco(migrated):
+    from app.cleaning import reclassify
+
+    today = date.today()
+    with session() as s:
+        item = PlaidItem(plaid_item_id="i3", linked_by="me", institution_name="Bank", access_token_enc="x")
+        cc = Account(plaid_account_id="a3", name="Card", type="credit", owner="me")
+        item.accounts = [cc]
+        s.add(item)
+        s.flush()
+        for i, (name, d, amt) in enumerate([("Costco Whse", today, 200.0), ("Costco Whse", date(today.year - 1, 3, 2), 150.0),
+                                            ("Costco Gas", today, 60.0), ("Blue Bottle", today, 6.0)]):
+            s.add(Transaction(account_id=cc.id, plaid_transaction_id=f"c{i}", date=d, amount=amt, name=name.upper(),
+                              merchant=name, pfc_primary="GENERAL_MERCHANDISE", pfc_detailed="GENERAL_MERCHANDISE_SUPERSTORES"))
+        reclassify(s)
+        s.commit()
+
+
+def test_search_merchants(web, costco):
+    page = web.get("/categories?m=costco", headers=as_(ME)).text.split('id="merchants"')[1]
+    assert "<b>Costco Whse</b>" in page and "<b>Costco Gas</b>" in page and "Blue Bottle" not in page
+    assert "2× · $350.00" in page and "Now: Groceries" in page  # all dates, seeded costco rule
+    assert "No merchants match" in web.get("/categories?m=zzz", headers=as_(ME)).text
+
+
+def test_merchant_choice_beats_broader_rules(web, costco):
+    with session() as s:
+        whse_ids = [t.id for t in s.query(Transaction).filter_by(merchant="Costco Whse")]
+    web.post(f"/api/transactions/{whse_ids[0]}/category", json={"category": "Gifts"}, headers=as_(ME))
+    # The seeded 'costco' rule has priority 100; choosing for one merchant still wins
+    r = web.post("/api/rules", json={"pattern": "costco whse", "category": "Household", "merchant": True},
+                 headers=as_(ME)).json()
+    assert r["kept"] == 1
+    cats = {(t["description"], t["amount"]): t["category"]
+            for t in web.get("/api/finances", headers=as_(ME)).json()["transactions"]}
+    assert cats[("Costco Whse", 150.0)] == "Household"  # older one changed too
+    assert cats[("Costco Whse", 200.0)] == "Gifts"  # set by hand: kept
+    assert cats[("Costco Gas", 60.0)] == "Groceries"  # other merchants untouched
+    with session() as s:
+        assert s.query(CategoryRule).filter_by(pattern="costco whse").one().priority == 101
