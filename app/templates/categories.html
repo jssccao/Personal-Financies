@@ -13,10 +13,20 @@
 <div class="card">
  <h2>Needs a category</h2>
  {% if uncategorized %}
- <p class="mute">Pick a category for each merchant. It becomes a rule that applies to all its transactions, now and in future syncs.</p>
+ <p class="mute">Pick a category for each merchant. It becomes a rule that applies to all its transactions, now and in future syncs. Tap a merchant to see each transaction: date, card or account, and whose it is.</p>
  {% for m in uncategorized %}
- <div class="row" data-pattern="{{ m.key }}">
-  <span>{{ m.merchant }} <span class="mute">{{ m.count }}× · {{ m.total|money }} · e.g. “{{ m.example }}”</span></span>
+ <div class="row unc" data-pattern="{{ m.key }}">
+  <details>
+   <summary><b>{{ m.merchant }}</b> <span class="mute">{{ m.count }}× · {{ m.total|money }}</span><br>
+    <span class="mute">{% for name, owner in m.accounts.items() %}{{ name }} · {{ labels[owner] }}{% if not loop.last %}; {% endif %}{% endfor %} ·
+    {% if m.first == m.last %}{{ m.first|shortdate }}{% else %}{{ m.first|shortdate }} – {{ m.last|shortdate }}{% endif %}</span></summary>
+   <table class="txs">
+    {% for t in m.transactions[:25] %}
+    <tr><td>{{ t.date|shortdate }}</td><td>{{ t.account }}<br><span class="mute">{{ labels[t.owner] }} · “{{ t.description }}”</span></td><td class="amt">{{ t.amount|money }}</td></tr>
+    {% endfor %}
+    {% if m.transactions|length > 25 %}<tr><td colspan="3" class="mute">…and {{ m.transactions|length - 25 }} more</td></tr>{% endif %}
+   </table>
+  </details>
   {{ picker("Uncategorized", m.merchant) }}
  </div>
  {% endfor %}
@@ -35,6 +45,17 @@
  </div>
  {% else %}
  <p class="mute">No spending in the last 3 months yet.</p>
+ {% endfor %}
+</div>
+
+<div class="card">
+ <h2>Your categories</h2>
+ <p class="mute">Rename a category, or give it the name of another to merge the two. Deleting a category removes its rules, and its transactions go back to <i>Needs a category</i>.</p>
+ {% for c in usage %}
+ <div class="row">
+  <span>{{ c.name }} <span class="mute">{{ c.transactions }} transaction{{ "" if c.transactions == 1 else "s" }} · {{ c.rules }} rule{{ "" if c.rules == 1 else "s" }}</span></span>
+  <span class="actions"><button class="btn small" data-rename="{{ c.name }}">Rename</button><button class="btn small warn" data-delcat="{{ c.name }}" data-n="{{ c.transactions }}" data-r="{{ c.rules }}">Delete</button></span>
+ </div>
  {% endfor %}
 </div>
 
@@ -69,6 +90,14 @@ document.querySelectorAll('[data-pick]').forEach(sel=>sel.onchange=async()=>{
 document.getElementById('add').onclick=async()=>{
  const p=document.getElementById('np').value.trim();if(p.length<2){toast('Enter a pattern of at least 2 characters.');return}
  try{await addRule(p,document.getElementById('nc').value,+document.getElementById('npr').value)}catch(e){toast(e.message)}};
+document.querySelectorAll('[data-rename]').forEach(b=>b.onclick=async()=>{
+ const old=b.dataset.rename,nw=(prompt(`New name for "${old}" (use an existing category's name to merge into it):`,old)||'').trim();
+ if(!nw||nw===old)return;
+ try{const r=await api('/api/categories/rename',{old,new:nw});sessionStorage.setItem('catResult',`${r.merged?'Merged into':'Renamed to'} ${r.name}. ${r.changed} transaction${r.changed===1?'':'s'} updated.`);location.reload()}catch(e){toast(e.message)}});
+document.querySelectorAll('[data-delcat]').forEach(b=>b.onclick=async()=>{
+ const n=b.dataset.delcat;
+ if(!confirm(`Delete the category "${n}"? Its ${b.dataset.r} rule(s) are removed and its ${b.dataset.n} transaction(s) go back to Needs a category. To keep them together under another name, use Rename instead.`))return;
+ try{const r=await api('/api/categories/delete',{name:n});sessionStorage.setItem('catResult',`Deleted ${r.deleted}. ${r.changed} transaction${r.changed===1?'':'s'} updated.`);location.reload()}catch(e){toast(e.message)}});
 document.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{
  if(!confirm(`Delete the rule "${b.dataset.pattern}"?`))return;
  try{const r=await api('/api/rules/'+b.dataset.del+'/delete');sessionStorage.setItem('catResult',`Rule deleted. ${r.changed} transaction${r.changed===1?'':'s'} updated.`);location.reload()}catch(e){toast(e.message)}});

@@ -27,7 +27,7 @@ from datetime import timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
-from app.models import Account, CategoryRule, Transaction
+from app.models import Account, CategoryMap, CategoryRule, Transaction
 
 UNCATEGORIZED = "Uncategorized"
 EXCLUDE = "Exclude"
@@ -150,6 +150,19 @@ _SAVINGS_SUBTYPES = {"savings", "cd", "money market"}
 _TRANSFER_TEXT = re.compile(r"transfer|xfer|zelle|venmo|\bach\b|from (checking|savings)|to (checking|savings)|deposit", re.I)
 
 
+def load_category_map(session: Session) -> dict[str, str | None]:
+    return {m.source: m.target for m in session.scalars(select(CategoryMap))}
+
+
+def mapped(category: str | None, cat_map: dict[str, str | None] | None) -> str | None:
+    """Apply renames/deletions (follows chains: A renamed to B, B renamed to C)."""
+    seen = set()
+    while category is not None and cat_map and category in cat_map and category not in seen:
+        seen.add(category)
+        category = cat_map[category]
+    return category
+
+
 def plaid_category(t: Transaction) -> str | None:
     if t.pfc_detailed and t.pfc_detailed in _PFC_DETAILED:
         return _PFC_DETAILED[t.pfc_detailed]
@@ -207,7 +220,8 @@ class Result:
     reason: str | None
 
 
-def classify(t: Transaction, rules: list[Rule], pair: Transaction | None) -> Result:
+def classify(t: Transaction, rules: list[Rule], pair: Transaction | None,
+             cat_map: dict[str, str | None] | None = None) -> Result:
     acct_type = t.account.type
     if acct_type in ("investment", "brokerage"):
         return Result(UNCATEGORIZED, "none", None, True, "investment account")
@@ -223,7 +237,8 @@ def classify(t: Transaction, rules: list[Rule], pair: Transaction | None) -> Res
             rule = match_rule(rules, t)
             if rule and rule.category != EXCLUDE:
                 return Result(rule.category, "rule", rule.id, False, None)
-            return Result(plaid_category(t) or "Housing", "plaid", None, False, None)
+            cat = mapped(plaid_category(t) or "Housing", cat_map)
+            return Result(cat or UNCATEGORIZED, "plaid" if cat else "none", None, False, None)
         if acct_type == "credit" or other == "credit":
             return Result(UNCATEGORIZED, "none", None, True, "card payment")
         if other in ("investment", "brokerage"):
@@ -251,8 +266,9 @@ def classify(t: Transaction, rules: list[Rule], pair: Transaction | None) -> Res
         if acct_type == "depository" and t.amount < 0 and _TRANSFER_TEXT.search(t.name):
             return Result(UNCATEGORIZED, "none", None, True, "transfer")
 
-    cat = plaid_category(t)
-    if acct_type == "depository" and t.amount < 0 and cat is None:
+    raw = plaid_category(t)
+    cat = mapped(raw, cat_map)
+    if acct_type == "depository" and t.amount < 0 and raw is None:
         # Money arriving in checking/savings that isn't a recognisable refund: a deposit.
         return Result(UNCATEGORIZED, "none", None, True, "deposit")
     return Result(cat or UNCATEGORIZED, "plaid" if cat else "none", None, False, None)
@@ -269,12 +285,13 @@ def reclassify(session: Session, since_days: int | None = None) -> int:
         q = q.where(Transaction.date >= date.today() - timedelta(days=since_days))
     txns = list(session.scalars(q).unique())
     rules = load_rules(session)
+    cat_map = load_category_map(session)
     pairs = match_transfers(txns)
     by_id = {t.id: t for t in txns}
     changed = 0
     for t in txns:
         pair = by_id.get(pairs.get(t.id, -1))
-        r = classify(t, rules, pair)
+        r = classify(t, rules, pair, cat_map)
         new = (r.category, r.source, r.rule_id, r.excluded, r.reason, pair.id if pair else None)
         old = (t.category, t.category_source, t.rule_id, t.excluded, t.exclude_reason, t.transfer_pair_id)
         if new != old:
@@ -299,10 +316,25 @@ def uncategorized_merchants(session: Session) -> list[dict]:
         k = merchant_key(t.merchant)
         r = rows.setdefault(k, {"merchant": t.merchant, "key": k, "count": 0, "total": 0.0, "example": t.name,
                                 "account": f"{t.account.type}/{t.account.subtype or '-'}",
-                                "plaid": t.pfc_detailed or t.pfc_primary or "-"})
+                                "plaid": t.pfc_detailed or t.pfc_primary or "-",
+                                "accounts": {}, "first": t.date, "last": t.date, "transactions": []})
         r["count"] += 1
         r["total"] += t.amount
+        r["first"], r["last"] = min(r["first"], t.date), max(r["last"], t.date)
+        name = account_label(t.account)
+        r["accounts"][name] = t.account.owner  # card/account name -> me, husband or joint
+        r["transactions"].append({"date": t.date, "amount": t.amount, "account": name, "owner": t.account.owner,
+                                  "description": t.name, "pending": t.pending})
+    for r in rows.values():
+        r["transactions"].sort(key=lambda x: x["date"], reverse=True)
     return sorted(rows.values(), key=lambda r: -abs(r["total"]))
+
+
+def account_label(a: Account) -> str:
+    """'Sapphire Preferred ••9876 (Chase)': enough to find the statement."""
+    inst = a.item.institution_name if a.item is not None else None
+    s = a.name + (f" ••{a.mask}" if a.mask else "")
+    return f"{s} ({inst})" if inst and inst.lower() not in a.name.lower() else s
 
 
 def top_merchants(session: Session, since, limit: int = 60) -> list[dict]:  # noqa: ANN001

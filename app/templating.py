@@ -26,3 +26,4 @@ def money(x: float | None, cents: bool = True) -> str:
 
 templates.env.filters["localtime"] = localtime
 templates.env.filters["money"] = money
+templates.env.filters["shortdate"] = lambda d: d.strftime("%b %-d, %Y") if d else ""

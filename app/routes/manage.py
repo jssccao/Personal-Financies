@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import categories as category_ops
 from app import cleaning, feed, settings_store
 from app.auth import User, current_user, require_csrf
 from app.config import Settings, get_settings
@@ -78,7 +79,12 @@ async def settings_save(
 # -- categories ------------------------------------------------------------------------
 
 @router.get("/categories", response_class=HTMLResponse)
-def categories_page(request: Request, user: User = Depends(current_user), session: Session = Depends(get_session)) -> HTMLResponse:
+def categories_page(
+    request: Request,
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> HTMLResponse:
     from datetime import date
 
     cats = [c.name for c in session.scalars(select(Category).order_by(Category.sort, Category.name))]
@@ -87,7 +93,9 @@ def categories_page(request: Request, user: User = Depends(current_user), sessio
         "user": user, "nonce": request.state.nonce,
         "categories": cats,
         "uncategorized": cleaning.uncategorized_merchants(session),
-        "merchants": cleaning.top_merchants(session, feed.start_date(date.today())),
+        "usage": category_ops.usage(session),
+        "labels": {"me": settings.me_name, "husband": settings.husband_name, "joint": "Joint"},
+        "merchants": cleaning.top_merchants(session, feed.start_date(date.today(), months=3)),
         "rules": rules,
     })
 
@@ -120,6 +128,7 @@ def rule_create(body: RuleIn, user: User = Depends(require_csrf), session: Sessi
             category = existing[category.lower()]
         else:
             session.add(Category(name=category, sort=100))
+            category_ops.created(session, category)
     # Replace an existing rule with the same pattern rather than stacking them.
     for old in session.scalars(select(CategoryRule).where(CategoryRule.pattern == pattern)):
         session.delete(old)
@@ -140,3 +149,32 @@ def rule_delete(rule_id: int, user: User = Depends(require_csrf), session: Sessi
     changed = cleaning.reclassify(session)
     session.commit()
     return {"changed": changed}
+
+
+class RenameIn(BaseModel):
+    old: str = Field(min_length=1, max_length=50)
+    new: str = Field(min_length=1, max_length=50)
+
+
+@router.post("/api/categories/rename")
+def category_rename(body: RenameIn, user: User = Depends(require_csrf), session: Session = Depends(get_session)) -> dict:
+    try:
+        out = category_ops.rename(session, body.old, body.new)
+    except category_ops.CategoryError as e:
+        raise HTTPException(400, str(e)) from None
+    session.commit()
+    return out
+
+
+class DeleteIn(BaseModel):
+    name: str = Field(min_length=1, max_length=50)
+
+
+@router.post("/api/categories/delete")
+def category_delete(body: DeleteIn, user: User = Depends(require_csrf), session: Session = Depends(get_session)) -> dict:
+    try:
+        out = category_ops.delete(session, body.name)
+    except category_ops.CategoryError as e:
+        raise HTTPException(400, str(e)) from None
+    session.commit()
+    return out

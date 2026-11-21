@@ -145,6 +145,17 @@ class Category(Base):
     sort: Mapped[int] = mapped_column(Integer, default=100)
 
 
+class CategoryMap(Base):
+    """Renamed and deleted categories, applied to categories that come from
+    Plaid (rules name their category directly). target None = deleted, so the
+    transactions fall back to Uncategorized."""
+
+    __tablename__ = "category_map"
+
+    source: Mapped[str] = mapped_column(String(50), primary_key=True)
+    target: Mapped[str | None] = mapped_column(String(50))
+
+
 class CategoryRule(Base):
     """Merchant pattern -> category. Higher priority wins; ties go to the longer pattern.
 

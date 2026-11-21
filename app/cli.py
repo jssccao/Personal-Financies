@@ -112,6 +112,8 @@ def uncategorized(limit: int = typer.Option(40, help="How many merchants to list
     typer.echo(f"{'Merchant':36} {'Count':>5} {'Total':>11}  Account / Plaid category")
     for r in rows[:limit]:
         typer.echo(f"{r['merchant'][:36]:36} {r['count']:>5} {r['total']:>11,.2f}  {r['account']} / {r['plaid']}")
+        where = "; ".join(f"{name} ({owner})" for name, owner in r["accounts"].items())
+        typer.echo(f"    {where} · {r['first']} to {r['last']}")
     typer.echo("\nAssign one with:  finances add-rule \"MERCHANT\" CATEGORY")
 
 

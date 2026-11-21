@@ -34,6 +34,10 @@ button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{ou
 input[type=text],input[type=number]{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:6px 8px;width:100%}
 label.field{display:block;margin:0 0 14px}label.field b{display:block;font-weight:600;font-size:14px;margin-bottom:4px}
 .err{color:var(--warn);font-size:13px}
+.unc{align-items:flex-start}.unc details{flex:1 1 260px;min-width:0}.unc summary{cursor:pointer;list-style:none}
+.unc summary::-webkit-details-marker{display:none}.unc summary::before{content:"▸ ";color:var(--mute)}.unc details[open] summary::before{content:"▾ "}
+table.txs{width:100%;border-collapse:collapse;margin:6px 0 2px;font-size:13px}table.txs td{padding:4px 6px 4px 0;border-top:1px solid var(--line);vertical-align:top}
+table.txs td:first-child{white-space:nowrap;color:var(--mute)}table.txs .amt{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 select{font:inherit;font-size:13px;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:4px}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;max-width:calc(100% - 32px);font-size:14px}
 </style>

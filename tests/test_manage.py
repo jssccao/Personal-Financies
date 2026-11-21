@@ -109,3 +109,72 @@ def test_money_format():
     from app.templating import money
 
     assert (money(-40), money(1234.5), money(2910, False)) == ("-$40.00", "$1,234.50", "$2,910")
+
+
+def _cats(web):
+    return {t["description"]: t["category"] for t in web.get("/api/finances", headers=as_(ME)).json()["transactions"]}
+
+
+def test_uncategorized_shows_card_owner_and_dates(web, txns):
+    with session() as s:
+        acct = s.query(Account).one()
+        acct.mask, acct.name = "9876", "Sapphire"
+        s.commit()
+    page = web.get("/categories", headers=as_(ME)).text
+    assert "Sapphire ••9876 (Bank) · Me" in page  # card, institution, whose
+    day = (date.today() - timedelta(days=3)).strftime("%b %-d, %Y")
+    assert day in page and "“Mystery Shop”" in page and "$42.00" in page
+
+
+def test_rename_category_including_plaids(web, txns):
+    assert _cats(web)["Blue Bottle"] == "Dining"  # from Plaid's category
+    web.post("/api/rules", json={"pattern": "mystery shop", "category": "Dining"}, headers=as_(ME))
+    r = web.post("/api/categories/rename", json={"old": "Dining", "new": "Eating out"}, headers=as_(ME)).json()
+    assert r["name"] == "Eating out" and not r["merged"]
+    cats = _cats(web)
+    assert cats["Blue Bottle"] == "Eating out" and cats["Mystery Shop"] == "Eating out"
+    with session() as s:
+        from app.cleaning import reclassify
+
+        reclassify(s)  # as after a sync: the rename sticks
+        s.commit()
+        assert s.query(CategoryRule).filter_by(pattern="mystery shop").one().category == "Eating out"
+    assert _cats(web)["Blue Bottle"] == "Eating out"
+    # Renamed again: follows the chain
+    web.post("/api/categories/rename", json={"old": "Eating out", "new": "Food out"}, headers=as_(ME))
+    assert _cats(web)["Blue Bottle"] == "Food out"
+
+
+def test_rename_into_existing_merges(web, txns):
+    r = web.post("/api/categories/rename", json={"old": "Dining", "new": "groceries"}, headers=as_(ME)).json()
+    assert r == {"name": "Groceries", "merged": True, "changed": 1}
+    assert _cats(web)["Blue Bottle"] == "Groceries"
+    from app.models import Category
+
+    with session() as s:
+        assert s.get(Category, "Dining") is None
+
+
+def test_delete_category(web, txns):
+    web.post("/api/rules", json={"pattern": "mystery shop", "category": "Dining"}, headers=as_(ME))
+    r = web.post("/api/categories/delete", json={"name": "Dining"}, headers=as_(ME)).json()
+    assert r["deleted"] == "Dining" and r["rules_removed"] == 1
+    cats = _cats(web)
+    assert cats["Blue Bottle"] == "Uncategorized" and cats["Mystery Shop"] == "Uncategorized"
+    page = web.get("/categories", headers=as_(ME)).text
+    assert "Blue Bottle" in page.split("Change a merchant")[0]  # back under "Needs a category"
+    # Creating "Dining" again by hand brings Plaid's Dining back too
+    web.post("/api/rules", json={"pattern": "mystery shop", "category": "Dining"}, headers=as_(ME))
+    assert _cats(web) == {"Blue Bottle": "Dining", "Mystery Shop": "Dining"}
+
+
+def test_category_edit_validation(web, txns):
+    h = as_(ME)
+    assert web.post("/api/categories/rename", json={"old": "Nope", "new": "X"}, headers=h).status_code == 400
+    assert web.post("/api/categories/rename", json={"old": "Dining", "new": "Exclude"}, headers=h).status_code == 400
+    assert web.post("/api/categories/rename", json={"old": "Dining", "new": "uncategorized"}, headers=h).status_code == 400
+    assert web.post("/api/categories/delete", json={"name": "Nope"}, headers=h).status_code == 400
+    assert web.post("/api/categories/delete", json={"name": "Dining"},
+                    headers={"Tailscale-User-Login": ME}).status_code == 403
+    page = web.get("/categories", headers=h).text
+    assert 'data-rename="Dining"' in page and 'data-delcat="Dining"' in page
