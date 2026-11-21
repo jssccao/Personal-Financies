@@ -227,8 +227,20 @@ function assignColors(){
  const tot={};TX.forEach(t=>{if(t.amt>0)tot[t.cat]=(tot[t.cat]||0)+t.amt});
  CAT_SLOT={};Object.entries(tot).sort((a,b)=>b[1]-a[1]).slice(0,8).forEach(([c],i)=>CAT_SLOT[c]=i+1)}
 const OTHER='__other';
-const groupOf=c=>CAT_SLOT[c]?c:OTHER;
-const colorOf=g=>g===OTHER||!CAT_SLOT[g]?'var(--cother)':`var(--c${CAT_SLOT[g]})`;
+// VIEW: the categories that get their own slice in the period shown: its top 8 by
+// spending (category -> color slot 1-8). A category keeps its usual color (CAT_SLOT)
+// whenever it's in the top 8; one that isn't usually there borrows a color no other
+// slice is using. 8 is the most colors that stay distinguishable (colorblind-safe);
+// the rest share gray as "Other", unless only one is left, which keeps its name.
+let VIEW={};
+function assignView(byCat){
+ const ranked=Object.entries(byCat).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]).map(x=>x[0]),top=ranked.slice(0,8);
+ VIEW={};top.forEach(c=>{if(CAT_SLOT[c])VIEW[c]=CAT_SLOT[c]});
+ const used=new Set(Object.values(VIEW)),free=[1,2,3,4,5,6,7,8].filter(n=>!used.has(n));
+ top.forEach(c=>{if(!VIEW[c])VIEW[c]=free.shift()});
+ const rest=ranked.slice(8);if(rest.length===1)VIEW[rest[0]]='gray'}
+const groupOf=c=>VIEW[c]?c:OTHER;
+const colorOf=g=>g===OTHER||!VIEW[g]||VIEW[g]==='gray'?'var(--cother)':`var(--c${VIEW[g]})`;
 const nameOf=g=>g===OTHER?'Other':g;
 const inSel=t=>selCat==null||(selCat===OTHER?groupOf(t.cat)===OTHER:t.cat===selCat);
 
@@ -265,6 +277,7 @@ function render(){
 
  // donut: categories grouped (top 8 by color, the rest as Other); legend names every category
  const byCat=by(cur,'cat'),pc=by(prev,'cat');
+ assignView(byCat);
  const groups={};Object.entries(byCat).forEach(([c,v])=>{if(v>0){const g=groupOf(c);groups[g]=(groups[g]||0)+v}});
  const gl=Object.entries(groups).sort((a,b)=>(a[0]===OTHER)-(b[0]===OTHER)||b[1]-a[1]),gt=gl.reduce((s,x)=>s+x[1],0);
  const gap=gl.length>1?0.025:0;let a0=0,paths='';
