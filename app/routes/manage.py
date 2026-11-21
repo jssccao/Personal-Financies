@@ -124,6 +124,9 @@ def categories_page(
         "categories": cats,
         "uncategorized": unc,
         "unc_ranges": UNC_RANGES, "since": since_key, "q": q, "found": found,
+        "by_hand": [{"id": t.id, "date": t.date, "amount": t.amount, "merchant": t.merchant, "description": t.name,
+                     "account": cleaning.account_label(t.account), "owner": t.account.owner,
+                     "manual": t.manual_category} for t in cleaning.set_by_hand(session)],
         "unc_outside": len(unc_all) - len(unc),
         "usage": category_ops.usage(session),
         "labels": {"me": settings.me_name, "husband": settings.husband_name, "joint": "Joint"},
@@ -228,11 +231,15 @@ def transaction_category(
         raise HTTPException(404, "No such transaction.")
     if body.category is None or not body.category.strip():
         t.manual_category = None
+        t.manual_set_at = None
     else:
         try:
             t.manual_category = category_ops.resolve(session, body.category)
         except category_ops.CategoryError as e:
             raise HTTPException(400, str(e)) from None
+        from datetime import datetime, timezone
+
+        t.manual_set_at = datetime.now(timezone.utc)
     session.flush()
     cleaning.reclassify(session)
     session.commit()

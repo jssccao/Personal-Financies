@@ -135,6 +135,7 @@ class Transaction(Base):
     # Set by hand for this one transaction (a category name, or "Exclude").
     # Beats rules and Plaid; kept across syncs.
     manual_category: Mapped[str | None] = mapped_column(String(50))
+    manual_set_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 

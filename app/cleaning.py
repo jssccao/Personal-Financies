@@ -335,9 +335,33 @@ def uncategorized_merchants(session: Session, since=None) -> list[dict]:  # noqa
         r["accounts"][name] = t.account.owner  # card/account name -> me, husband or joint
         r["transactions"].append({"id": t.id, "date": t.date, "amount": t.amount, "account": name,
                                   "owner": t.account.owner, "description": t.name, "pending": t.pending})
+    # Transactions of these merchants already categorized one at a time stay in the
+    # list, marked done, so it's clear which ones were handled and which weren't.
+    if rows:
+        dq = select(Transaction).join(Account).where(Transaction.manual_category.is_not(None), Account.hidden.is_(False))
+        if since is not None:
+            dq = dq.where(Transaction.date >= since)
+        for t in session.scalars(dq):
+            r = rows.get(merchant_key(t.merchant))
+            if r is None or not is_shown(t, hidden):
+                continue
+            r["done"] = r.get("done", 0) + 1
+            r["transactions"].append({"id": t.id, "date": t.date, "amount": t.amount, "account": account_label(t.account),
+                                      "owner": t.account.owner, "description": t.name, "pending": t.pending,
+                                      "manual": t.manual_category})
     for r in rows.values():
-        r["transactions"].sort(key=lambda x: x["date"], reverse=True)
+        r.setdefault("done", 0)
+        # Still to do first, then the ones already done; newest first within each.
+        r["transactions"].sort(key=lambda x: (bool(x.get("manual")), -x["date"].toordinal()))
     return sorted(rows.values(), key=lambda r: -abs(r["total"]))
+
+
+def set_by_hand(session: Session, limit: int = 50) -> list[Transaction]:
+    """Transactions categorized one at a time, most recently changed first."""
+    q = (select(Transaction).join(Account).options(joinedload(Transaction.account).joinedload(Account.item))
+         .where(Transaction.manual_category.is_not(None), Account.hidden.is_(False))
+         .order_by(Transaction.manual_set_at.desc().nulls_last(), Transaction.date.desc()).limit(limit))
+    return list(session.scalars(q).unique())
 
 
 def account_label(a: Account) -> str:

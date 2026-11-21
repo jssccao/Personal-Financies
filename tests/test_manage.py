@@ -68,7 +68,7 @@ def txns(migrated):
 
 def test_categories_page_lists_uncategorized_and_merchants(web, txns):
     page = web.get("/categories", headers=as_(ME)).text
-    assert "Mystery Shop" in page and "2× · $50.00" in page
+    assert "Mystery Shop" in page and "2 left · $50.00" in page
     assert "Blue Bottle" in page and "Dining (Plaid's guess)" in page
     assert "payrange" in page  # seeded rules listed
 
@@ -228,7 +228,10 @@ def test_categorize_one_transaction(web, txns):
     assert ("Mystery Shop", 42.0, "Household") in _feed(web) and ("Mystery Shop", 8.0, "Uncategorized") in _feed(web)
     # The merchant still needs a category for its other transaction
     needs = web.get("/categories?since=3y", headers=as_(ME)).text.split("Find a transaction")[0]
-    assert "Mystery Shop" in needs and "1× · $8.00" in needs and f'data-tx="{small}"' in needs
+    assert "Mystery Shop" in needs and "1 left · $8.00" in needs and f'data-tx="{small}"' in needs
+    # ...and the one already done stays listed, marked, with Undo instead of a menu
+    assert "✓ 1 done" in needs and "✓ Household · set by hand" in needs and f'data-undo="{big}"' in needs
+    assert f'data-tx="{big}"' not in needs
     # A merchant rule doesn't override the one set by hand...
     web.post("/api/rules", json={"pattern": "mystery shop", "category": "Shopping"}, headers=as_(ME))
     assert ("Mystery Shop", 42.0, "Household") in _feed(web) and ("Mystery Shop", 8.0, "Shopping") in _feed(web)
@@ -282,3 +285,26 @@ def test_one_off_category_validation(web, txns):
                     headers=as_(ME)).status_code == 400
     assert web.post(f"/api/transactions/{big}/category", json={"category": "Dining"},
                     headers={"Tailscale-User-Login": ME}).status_code == 403
+
+
+def test_set_by_hand_list_and_find_marks(web, txns):
+    big, small = _tx_ids("Mystery Shop")
+    page = web.get("/categories", headers=as_(ME)).text
+    assert "Nothing yet." in page.split("Find a transaction")[0]
+    web.post(f"/api/transactions/{small}/category", json={"category": "Household"}, headers=as_(ME))
+    web.post(f"/api/transactions/{big}/category", json={"category": "Exclude"}, headers=as_(ME))
+    page = web.get("/categories?q=mystery", headers=as_(ME)).text
+    by_hand = page.split('id="byhand"')[1].split('id="find"')[0]
+    # Most recently changed first; Exclude shown as "Not spending"
+    assert by_hand.index(f'data-row="{big}"') < by_hand.index(f'data-row="{small}"')
+    assert "✓ Not spending · set by hand" in by_hand and "✓ Household · set by hand" in by_hand
+    # Every Mystery Shop transaction is handled, so the merchant no longer needs a category
+    assert "Mystery Shop" not in page.split('id="byhand"')[0]
+    found = page.split('id="find"')[1].split("Change a merchant")[0]
+    assert found.count("isdone") == 2 and found.count("set by hand") == 2
+    # Undo puts it back
+    web.post(f"/api/transactions/{small}/category", json={"category": None}, headers=as_(ME))
+    with session() as s:
+        t = s.get(Transaction, small)
+        assert t.manual_category is None and t.manual_set_at is None
+    assert f'data-row="{small}"' not in web.get("/categories", headers=as_(ME)).text.split('id="byhand"')[1].split('id="find"')[0]

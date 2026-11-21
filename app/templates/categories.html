@@ -18,6 +18,10 @@
  {% if t.manual %}<option value="__auto">Back to automatic</option>{% endif %}
 </select>
 {% endmacro %}
+{% macro done(t) %}
+<span class="badge ok done">✓ {{ "Not spending" if t.manual == "Exclude" else t.manual }} · set by hand</span>
+<button class="x" data-undo="{{ t.id }}" aria-label="Undo: back to automatic for this transaction">Undo</button>
+{% endmacro %}
 {% block content %}
 <div class="card">
  <div class="row" style="border:0;padding:0">
@@ -33,12 +37,12 @@
  {% for m in uncategorized %}
  <div class="row unc" data-pattern="{{ m.key }}">
   <details>
-   <summary><b>{{ m.merchant }}</b> <span class="mute">{{ m.count }}× · {{ m.total|money }}</span><br>
+   <summary><b>{{ m.merchant }}</b> <span class="mute">{{ m.count }} left · {{ m.total|money }}</span>{% if m.done %} <span class="badge ok done">✓ {{ m.done }} done</span>{% endif %}<br>
     <span class="mute">{% for name, owner in m.accounts.items() %}{{ name }} · {{ labels[owner] }}{% if not loop.last %}; {% endif %}{% endfor %} ·
     {% if m.first == m.last %}{{ m.first|shortdate }}{% else %}{{ m.first|shortdate }} – {{ m.last|shortdate }}{% endif %}</span></summary>
    <table class="txs">
     {% for t in m.transactions[:25] %}
-    <tr><td>{{ t.date|shortdate }}</td><td>{{ t.account }}<br><span class="mute">{{ labels[t.owner] }} · “{{ t.description }}”{% if t.pending %} · pending{% endif %}</span><br>{{ txpicker(t) }}</td><td class="amt">{{ t.amount|money }}</td></tr>
+    <tr data-row="{{ t.id }}"{% if t.manual %} class="isdone"{% endif %}><td>{{ t.date|shortdate }}</td><td>{{ t.account }}<br><span class="mute">{{ labels[t.owner] }} · “{{ t.description }}”{% if t.pending %} · pending{% endif %}</span><br>{% if t.manual %}{{ done(t) }}{% else %}{{ txpicker(t) }}{% endif %}</td><td class="amt">{{ t.amount|money }}</td></tr>
     {% endfor %}
     {% if m.transactions|length > 25 %}<tr><td colspan="3" class="mute">…and {{ m.transactions|length - 25 }} more</td></tr>{% endif %}
    </table>
@@ -52,6 +56,21 @@
  {% if unc_outside > 0 %}<p class="mute">{{ unc_outside }} more merchant{{ "" if unc_outside == 1 else "s" }} only {{ "has" if unc_outside == 1 else "have" }} transactions outside this period. Choose a longer period to see {{ "it" if unc_outside == 1 else "them" }}.</p>{% endif %}
 </div>
 
+<div class="card" id="byhand">
+ <h2>Set by hand</h2>
+ {% if by_hand %}
+ <p class="mute">Transactions you categorized one at a time, most recent first. They keep their category through syncs; <i>Undo</i> hands one back to the rules.</p>
+ {% for t in by_hand %}
+ <div class="row isdone" data-row="{{ t.id }}">
+  <span>{{ t.date|shortdate }} · <b>{{ t.merchant }}</b> {{ t.amount|money }}<br><span class="mute">{{ t.account }} · {{ labels[t.owner] }} · “{{ t.description }}”</span></span>
+  <span>{{ done(t) }}</span>
+ </div>
+ {% endfor %}
+ {% else %}
+ <p class="mute">Nothing yet. Transactions you categorize one at a time (<i>This one only</i>) show up here.</p>
+ {% endif %}
+</div>
+
 <div class="card" id="find">
  <h2>Find a transaction</h2>
  <p class="mute">Change the category of a single transaction without changing the rest of that merchant's. Search by merchant, description or amount (e.g. <i>costco</i> or <i>84.12</i>).</p>
@@ -62,10 +81,10 @@
  </form>
  {% if q %}
  {% for t in found %}
- <div class="row">
+ <div class="row{% if t.manual %} isdone{% endif %}" data-row="{{ t.id }}">
   <span>{{ t.date|shortdate }} · <b>{{ t.merchant }}</b> {{ t.amount|money }}<br>
    <span class="mute">{{ t.account }} · {{ labels[t.owner] }} · “{{ t.description }}”{% if t.pending %} · pending{% endif %}<br>
-   Now: {% if t.excluded %}not spending ({{ t.reason }}){% else %}{{ t.category }}{% endif %}{% if t.manual %} · set by hand{% elif t.source == "rule" %} · by a rule{% elif t.source == "plaid" %} · Plaid's guess{% endif %}</span></span>
+   {% if t.manual %}</span>{{ done(t) }}<span class="mute">{% else %}Now: {% if t.excluded %}not spending ({{ t.reason }}){% else %}{{ t.category }}{% endif %}{% if t.source == "rule" %} · by a rule{% elif t.source == "plaid" %} · Plaid's guess{% endif %}{% endif %}</span></span>
   {{ txpicker(t) }}
  </div>
  {% else %}
@@ -131,10 +150,22 @@ document.querySelectorAll('[data-pick]').forEach(sel=>sel.onchange=async()=>{
 document.getElementById('add').onclick=async()=>{
  const p=document.getElementById('np').value.trim();if(p.length<2){toast('Enter a pattern of at least 2 characters.');return}
  try{await addRule(p,document.getElementById('nc').value,+document.getElementById('npr').value)}catch(e){toast(e.message)}};
+// After a reload, reopen the merchant you were working on and highlight the transaction you changed.
+try{const k=sessionStorage.getItem('openMerchant'),id=sessionStorage.getItem('lastTx');
+ sessionStorage.removeItem('openMerchant');sessionStorage.removeItem('lastTx');
+ if(k){const d=[...document.querySelectorAll('.unc')].find(x=>x.dataset.pattern===k);if(d)d.querySelector('details').open=true}
+ if(id){const rows=[...document.querySelectorAll(`[data-row="${CSS.escape(id)}"]`)],row=rows.find(r=>r.offsetParent)||rows[0];
+  if(row){row.classList.add('flash');row.scrollIntoView({block:'center'})}}}catch(e){}
+function remember(el,id){try{const u=el.closest('.unc');if(u)sessionStorage.setItem('openMerchant',u.dataset.pattern);sessionStorage.setItem('lastTx',id)}catch(e){}}
+document.querySelectorAll('[data-undo]').forEach(b=>b.onclick=async()=>{
+ b.disabled=true;
+ try{const r=await api('/api/transactions/'+b.dataset.undo+'/category',{category:null});remember(b,b.dataset.undo);
+  sessionStorage.setItem('catResult',`Back to automatic: ${r.excluded?'not spending':r.category}.`);location.reload()}
+ catch(e){toast(e.message);b.disabled=false}});
 document.querySelectorAll('[data-tx]').forEach(sel=>sel.onchange=async()=>{
  let v=sel.value;if(!v)return;
  if(v==='__new'){v=(prompt('Name of the new category')||'').trim();if(!v){sel.value='';return}}
- sel.disabled=true;
+ sel.disabled=true;remember(sel,sel.dataset.tx);
  try{const r=await api('/api/transactions/'+sel.dataset.tx+'/category',{category:v==='__auto'?null:v});
   sessionStorage.setItem('catResult',v==='__auto'?`Back to automatic: ${r.excluded?'not spending':r.category}.`:`This transaction is now ${r.excluded?'left out of spending':r.category}.`);location.reload()}
  catch(e){toast(e.message);sel.disabled=false;sel.value=''}});
