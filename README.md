@@ -65,7 +65,8 @@ page show a warning. Click **Reconnect** and log in. Nothing is lost.
 
 **Remove:** on **Accounts**, click **Remove** on the login. This cancels
 Plaid's access at the bank and deletes its accounts and transactions here.
-To keep an account without counting it, tick **Hide** instead.
+To keep an account without counting it, tick **Hide** instead. That also
+leaves out the payments and transfers to it from your other accounts.
 
 ## Running locally (development)
 

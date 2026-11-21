@@ -6,7 +6,7 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from app import settings_store
+from app import cleaning, settings_store
 from app.investments import allocation
 from app.models import Account, Transaction
 
@@ -98,6 +98,9 @@ def build(session: Session, today: date | None = None) -> dict:
         )
         .order_by(Transaction.date, Transaction.id)
     ).all()
+    # Hiding an account hides its transactions and their matched other halves
+    # (e.g. the payments from checking to a hidden card or mortgage).
+    hidden_ids = cleaning.hidden_transaction_ids(session)
     owner = {a.id: a.owner for a in accounts}
     out_txns = [
         {
@@ -109,7 +112,7 @@ def build(session: Session, today: date | None = None) -> dict:
             "person": owner[t.account_id],
         }
         for t in txns
-        if t.account_id in visible and round(t.amount, 2) != 0
+        if t.account_id in visible and t.transfer_pair_id not in hidden_ids and round(t.amount, 2) != 0
     ]
 
     return {

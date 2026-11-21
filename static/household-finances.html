@@ -451,6 +451,12 @@ document.getElementById('syncbtn').onclick=async()=>{
  }catch(e){alert('Sync failed: '+e.message)}
  await loadFeed();await loadStatus()};
 loadFeed();loadStatus();
+// Coming back to the page (Back button, or switching tabs/apps): fetch fresh data,
+// so a change made on Accounts, Categories or Settings shows straight away.
+let lastLoad=Date.now();
+const refresh=()=>{if(!SERVER)return;lastLoad=Date.now();loadFeed();loadStatus()};
+window.addEventListener('pageshow',e=>{if(e.persisted)refresh()});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&Date.now()-lastLoad>5000)refresh()});
 render();
 </script>
 </body>

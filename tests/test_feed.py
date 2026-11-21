@@ -144,3 +144,49 @@ def test_status_endpoint(data, client):
         s.commit()
     st = client.get("/api/status", headers=as_(ME)).json()
     assert st["needsLogin"] == ["Chase"] and st["linked"] == 1 and len(st["csrfToken"]) == 64
+
+
+def test_hiding_an_account_hides_everything_tied_to_it(migrated, client):
+    """Hide via the Accounts page API, then the feed drops the account's own
+    transactions and the matched payments to it from other accounts."""
+    from app.auth import CSRF_HEADER, csrf_token_for
+    from app.config import get_settings
+
+    with session() as s:
+        item = PlaidItem(plaid_item_id="i9", linked_by="me", institution_name="Bank", access_token_enc="x")
+        chk = Account(plaid_account_id="c", name="Checking", type="depository", subtype="checking", owner="joint")
+        loan = Account(plaid_account_id="l", name="Mortgage", type="loan", subtype="mortgage", owner="joint",
+                       current_balance=400000)
+        card = Account(plaid_account_id="k", name="Business card", type="credit", owner="me", current_balance=50)
+        item.accounts = [chk, loan, card]
+        s.add(item)
+        s.flush()
+        d = date.today().replace(day=1)
+        for i, (acct, amt, name, p, dd) in enumerate([
+            (chk, 2910.0, "Rocket Mortgage", "LOAN_PAYMENTS", "LOAN_PAYMENTS_MORTGAGE_PAYMENT"),
+            (loan, -2910.0, "Payment received", None, None),
+            (card, 120.0, "Office supplies", "GENERAL_MERCHANDISE", "GENERAL_MERCHANDISE_OFFICE_SUPPLIES"),
+            (chk, 45.0, "Corner Cafe", "FOOD_AND_DRINK", "FOOD_AND_DRINK_COFFEE"),
+        ]):
+            s.add(Transaction(account_id=acct.id, plaid_transaction_id=f"h{i}", date=d, amount=amt, name=name,
+                              merchant=name, pfc_primary=p, pfc_detailed=dd))
+        reclassify(s)
+        s.commit()
+        loan_id, card_id = loan.id, card.id
+
+    def shown():
+        return {t["description"] for t in client.get("/api/finances", headers=as_(ME)).json()["transactions"]}
+
+    assert {"Rocket Mortgage", "Office supplies", "Corner Cafe"} <= shown()
+    h = {**as_(ME), CSRF_HEADER: csrf_token_for(ME, get_settings())}
+    for acct_id in (loan_id, card_id):
+        assert client.post(f"/api/accounts/{acct_id}", json={"hidden": True}, headers=h).status_code == 200
+    names = shown()
+    assert "Office supplies" not in names  # the hidden card's own purchase
+    assert "Rocket Mortgage" not in names  # checking's payment to the hidden mortgage
+    assert "Corner Cafe" in names  # everything else stays
+    feed_accounts = {a["name"] for a in client.get("/api/finances", headers=as_(ME)).json()["accounts"]}
+    assert "Business card" not in feed_accounts and not any(n.startswith("Mortgage") for n in feed_accounts)
+    # Unhiding brings them back
+    client.post(f"/api/accounts/{loan_id}", json={"hidden": False}, headers=h)
+    assert "Rocket Mortgage" in shown()

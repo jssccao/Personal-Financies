@@ -292,7 +292,10 @@ def uncategorized_merchants(session: Session) -> list[dict]:
         .join(Account)
         .where(Transaction.excluded.is_(False), Transaction.category == UNCATEGORIZED, Account.hidden.is_(False))
     )
+    hidden = hidden_transaction_ids(session)
     for t in session.scalars(q):
+        if not is_shown(t, hidden):
+            continue
         k = merchant_key(t.merchant)
         r = rows.setdefault(k, {"merchant": t.merchant, "key": k, "count": 0, "total": 0.0, "example": t.name,
                                 "account": f"{t.account.type}/{t.account.subtype or '-'}",
@@ -310,7 +313,10 @@ def top_merchants(session: Session, since, limit: int = 60) -> list[dict]:  # no
         .join(Account)
         .where(Transaction.excluded.is_(False), Transaction.date >= since, Account.hidden.is_(False))
     )
+    hidden = hidden_transaction_ids(session)
     for t in session.scalars(q):
+        if not is_shown(t, hidden):
+            continue
         k = merchant_key(t.merchant)
         r = rows.setdefault(k, {"merchant": t.merchant, "key": k, "count": 0, "total": 0.0, "categories": {},
                                 "source": t.category_source})
@@ -321,3 +327,14 @@ def top_merchants(session: Session, since, limit: int = 60) -> list[dict]:  # no
     for r in out:
         r["category"] = max(r["categories"], key=r["categories"].get)
     return out
+
+
+def hidden_transaction_ids(session: Session) -> set[int]:
+    """Transactions in hidden accounts. Their matched other halves (a payment from
+    checking to a hidden card or loan, a transfer to a hidden savings account) are
+    hidden along with them, so hiding an account hides everything tied to it."""
+    return set(session.scalars(select(Transaction.id).join(Account).where(Account.hidden.is_(True))))
+
+
+def is_shown(t: Transaction, hidden_ids: set[int]) -> bool:
+    return not t.account.hidden and t.transfer_pair_id not in hidden_ids
