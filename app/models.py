@@ -132,6 +132,9 @@ class Transaction(Base):
     excluded: Mapped[bool] = mapped_column(Boolean, default=False)
     exclude_reason: Mapped[str | None] = mapped_column(String(40))
     transfer_pair_id: Mapped[int | None] = mapped_column(Integer)
+    # Set by hand for this one transaction (a category name, or "Exclude").
+    # Beats rules and Plaid; kept across syncs.
+    manual_category: Mapped[str | None] = mapped_column(String(50))
 
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 

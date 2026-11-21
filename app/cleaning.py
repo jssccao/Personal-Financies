@@ -9,7 +9,8 @@ Order of decisions for each transaction:
   1. Investment, loan and savings/CD/money market accounts: never spending.
   2. A transfer matched between two of your linked accounts: left out, except
      that a mortgage/loan payment from checking stays as spending (Housing).
-  3. Your category rules (highest priority first). A rule always wins over
+  3. A category set by hand on that one transaction, then your category
+     rules (highest priority first). A rule always wins over
      Plaid's categories and the name-based checks below. Category "Exclude"
      leaves the transaction out.
   4. Names that unmistakably mean a card payment or a paycheck: left out,
@@ -230,6 +231,12 @@ def classify(t: Transaction, rules: list[Rule], pair: Transaction | None,
     if acct_type == "depository" and (t.account.subtype or "").lower() in _SAVINGS_SUBTYPES:
         return Result(UNCATEGORIZED, "none", None, True, "savings account")
 
+    # Set by hand for this one transaction: beats rules, Plaid and transfer matching.
+    if t.manual_category:
+        if t.manual_category == EXCLUDE:
+            return Result(UNCATEGORIZED, "manual", None, True, "excluded by hand")
+        return Result(t.manual_category, "manual", None, False, None)
+
     if pair is not None:
         other = pair.account.type
         if other == "loan" and t.amount > 0:
@@ -326,8 +333,8 @@ def uncategorized_merchants(session: Session, since=None) -> list[dict]:  # noqa
         r["first"], r["last"] = min(r["first"], t.date), max(r["last"], t.date)
         name = account_label(t.account)
         r["accounts"][name] = t.account.owner  # card/account name -> me, husband or joint
-        r["transactions"].append({"date": t.date, "amount": t.amount, "account": name, "owner": t.account.owner,
-                                  "description": t.name, "pending": t.pending})
+        r["transactions"].append({"id": t.id, "date": t.date, "amount": t.amount, "account": name,
+                                  "owner": t.account.owner, "description": t.name, "pending": t.pending})
     for r in rows.values():
         r["transactions"].sort(key=lambda x: x["date"], reverse=True)
     return sorted(rows.values(), key=lambda r: -abs(r["total"]))
@@ -373,3 +380,21 @@ def hidden_transaction_ids(session: Session) -> set[int]:
 
 def is_shown(t: Transaction, hidden_ids: set[int]) -> bool:
     return not t.account.hidden and t.transfer_pair_id not in hidden_ids
+
+
+def find_transactions(session: Session, q: str, limit: int = 50) -> list[Transaction]:
+    """Transactions whose merchant or description contains `q`, or whose amount
+    equals it (e.g. "84.12"). Newest first. Hidden accounts are left out."""
+    q = q.strip()
+    if not q:
+        return []
+    cond = Transaction.merchant.ilike(f"%{q}%") | Transaction.name.ilike(f"%{q}%")
+    try:
+        amount = float(q.replace("$", "").replace(",", ""))
+        cond = cond | ((Transaction.amount > abs(amount) - 0.005) & (Transaction.amount < abs(amount) + 0.005))
+        cond = cond | ((Transaction.amount < -abs(amount) + 0.005) & (Transaction.amount > -abs(amount) - 0.005))
+    except ValueError:
+        pass
+    stmt = (select(Transaction).join(Account).options(joinedload(Transaction.account).joinedload(Account.item))
+            .where(Account.hidden.is_(False), cond).order_by(Transaction.date.desc(), Transaction.id.desc()).limit(limit))
+    return list(session.scalars(stmt).unique())

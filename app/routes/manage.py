@@ -113,11 +113,17 @@ def categories_page(
         since_key = "ytd"
     unc = cleaning.uncategorized_merchants(session, since=unc_since(since_key, date.today()))
     unc_all = cleaning.uncategorized_merchants(session) if since_key != "3y" else unc
+    q = request.query_params.get("q", "").strip()[:100]
+    found = [{"id": t.id, "date": t.date, "amount": t.amount, "merchant": t.merchant, "description": t.name,
+              "account": cleaning.account_label(t.account), "owner": t.account.owner, "category": t.category,
+              "excluded": t.excluded, "reason": t.exclude_reason, "manual": t.manual_category, "pending": t.pending,
+              "source": t.category_source}
+             for t in cleaning.find_transactions(session, q)] if q else []
     return templates.TemplateResponse(request, "categories.html", {
         "user": user, "nonce": request.state.nonce,
         "categories": cats,
         "uncategorized": unc,
-        "unc_ranges": UNC_RANGES, "since": since_key,
+        "unc_ranges": UNC_RANGES, "since": since_key, "q": q, "found": found,
         "unc_outside": len(unc_all) - len(unc),
         "usage": category_ops.usage(session),
         "labels": {"me": settings.me_name, "husband": settings.husband_name, "joint": "Joint"},
@@ -204,3 +210,30 @@ def category_delete(body: DeleteIn, user: User = Depends(require_csrf), session:
         raise HTTPException(400, str(e)) from None
     session.commit()
     return out
+
+
+class TxCategoryIn(BaseModel):
+    category: str | None = Field(default=None, max_length=50)  # None: back to automatic
+
+
+@router.post("/api/transactions/{tx_id}/category")
+def transaction_category(
+    tx_id: int, body: TxCategoryIn, user: User = Depends(require_csrf), session: Session = Depends(get_session)
+) -> dict:
+    """Categorize one transaction by hand, or (category null) hand it back to the rules."""
+    from app.models import Transaction
+
+    t = session.get(Transaction, tx_id)
+    if t is None:
+        raise HTTPException(404, "No such transaction.")
+    if body.category is None or not body.category.strip():
+        t.manual_category = None
+    else:
+        try:
+            t.manual_category = category_ops.resolve(session, body.category)
+        except category_ops.CategoryError as e:
+            raise HTTPException(400, str(e)) from None
+    session.flush()
+    cleaning.reclassify(session)
+    session.commit()
+    return {"category": t.category, "excluded": t.excluded, "manual": t.manual_category}

@@ -9,6 +9,15 @@
  <option value="__new">New category…</option>
 </select>
 {% endmacro %}
+{% macro txpicker(t) %}
+<select data-tx="{{ t.id }}" aria-label="Category for this {{ t.date|shortdate }} transaction only" class="txpick">
+ <option value="">This one only…</option>
+ {% for c in categories %}<option>{{ c }}</option>{% endfor %}
+ <option value="Exclude">Exclude (not spending)</option>
+ <option value="__new">New category…</option>
+ {% if t.manual %}<option value="__auto">Back to automatic</option>{% endif %}
+</select>
+{% endmacro %}
 {% block content %}
 <div class="card">
  <div class="row" style="border:0;padding:0">
@@ -20,7 +29,7 @@
   </form>
  </div>
  {% if uncategorized %}
- <p class="mute">Pick a category for each merchant. It becomes a rule that applies to all its transactions, on any date, now and in future syncs. Tap a merchant to see each transaction: date, card or account, and whose it is. Counts and totals are for the dates shown.</p>
+ <p class="mute">Pick a category for each merchant. It becomes a rule that applies to all its transactions, on any date, now and in future syncs. Tap a merchant to see each transaction: date, card or account, and whose it is, and to categorize a single transaction (<i>This one only</i>) without making a rule. Counts and totals are for the dates shown.</p>
  {% for m in uncategorized %}
  <div class="row unc" data-pattern="{{ m.key }}">
   <details>
@@ -29,7 +38,7 @@
     {% if m.first == m.last %}{{ m.first|shortdate }}{% else %}{{ m.first|shortdate }} – {{ m.last|shortdate }}{% endif %}</span></summary>
    <table class="txs">
     {% for t in m.transactions[:25] %}
-    <tr><td>{{ t.date|shortdate }}</td><td>{{ t.account }}<br><span class="mute">{{ labels[t.owner] }} · “{{ t.description }}”</span></td><td class="amt">{{ t.amount|money }}</td></tr>
+    <tr><td>{{ t.date|shortdate }}</td><td>{{ t.account }}<br><span class="mute">{{ labels[t.owner] }} · “{{ t.description }}”{% if t.pending %} · pending{% endif %}</span><br>{{ txpicker(t) }}</td><td class="amt">{{ t.amount|money }}</td></tr>
     {% endfor %}
     {% if m.transactions|length > 25 %}<tr><td colspan="3" class="mute">…and {{ m.transactions|length - 25 }} more</td></tr>{% endif %}
    </table>
@@ -41,6 +50,29 @@
  <p class="mute">{{ "Nothing needs a category in this period." if unc_outside > 0 else "Everything is categorized." }}</p>
  {% endif %}
  {% if unc_outside > 0 %}<p class="mute">{{ unc_outside }} more merchant{{ "" if unc_outside == 1 else "s" }} only {{ "has" if unc_outside == 1 else "have" }} transactions outside this period. Choose a longer period to see {{ "it" if unc_outside == 1 else "them" }}.</p>{% endif %}
+</div>
+
+<div class="card" id="find">
+ <h2>Find a transaction</h2>
+ <p class="mute">Change the category of a single transaction without changing the rest of that merchant's. Search by merchant, description or amount (e.g. <i>costco</i> or <i>84.12</i>).</p>
+ <form method="get" action="/categories#find" class="row" style="border:0">
+  <input type="hidden" name="since" value="{{ since }}">
+  <span style="flex:1 1 200px"><input type="text" name="q" value="{{ q }}" placeholder="Merchant, description or amount" aria-label="Search transactions"></span>
+  <button class="btn small primary" type="submit">Search</button>
+ </form>
+ {% if q %}
+ {% for t in found %}
+ <div class="row">
+  <span>{{ t.date|shortdate }} · <b>{{ t.merchant }}</b> {{ t.amount|money }}<br>
+   <span class="mute">{{ t.account }} · {{ labels[t.owner] }} · “{{ t.description }}”{% if t.pending %} · pending{% endif %}<br>
+   Now: {% if t.excluded %}not spending ({{ t.reason }}){% else %}{{ t.category }}{% endif %}{% if t.manual %} · set by hand{% elif t.source == "rule" %} · by a rule{% elif t.source == "plaid" %} · Plaid's guess{% endif %}</span></span>
+  {{ txpicker(t) }}
+ </div>
+ {% else %}
+ <p class="mute">No transactions match “{{ q }}”.</p>
+ {% endfor %}
+ {% if found|length == 50 %}<p class="mute">Showing the newest 50. Search for something more specific to narrow it down.</p>{% endif %}
+ {% endif %}
 </div>
 
 <div class="card">
@@ -99,6 +131,13 @@ document.querySelectorAll('[data-pick]').forEach(sel=>sel.onchange=async()=>{
 document.getElementById('add').onclick=async()=>{
  const p=document.getElementById('np').value.trim();if(p.length<2){toast('Enter a pattern of at least 2 characters.');return}
  try{await addRule(p,document.getElementById('nc').value,+document.getElementById('npr').value)}catch(e){toast(e.message)}};
+document.querySelectorAll('[data-tx]').forEach(sel=>sel.onchange=async()=>{
+ let v=sel.value;if(!v)return;
+ if(v==='__new'){v=(prompt('Name of the new category')||'').trim();if(!v){sel.value='';return}}
+ sel.disabled=true;
+ try{const r=await api('/api/transactions/'+sel.dataset.tx+'/category',{category:v==='__auto'?null:v});
+  sessionStorage.setItem('catResult',v==='__auto'?`Back to automatic: ${r.excluded?'not spending':r.category}.`:`This transaction is now ${r.excluded?'left out of spending':r.category}.`);location.reload()}
+ catch(e){toast(e.message);sel.disabled=false;sel.value=''}});
 document.querySelectorAll('[data-rename]').forEach(b=>b.onclick=async()=>{
  const old=b.dataset.rename,nw=(prompt(`New name for "${old}" (use an existing category's name to merge into it):`,old)||'').trim();
  if(!nw||nw===old)return;

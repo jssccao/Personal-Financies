@@ -210,3 +210,75 @@ def test_needs_a_category_date_filter(web, migrated):
     # Categorizing from a filtered view applies to all dates
     web.post("/api/rules", json={"pattern": "last year shop", "category": "Shopping"}, headers=as_(ME))
     assert "Last Year Shop" not in needs("3y")
+
+
+def _tx_ids(name):
+    with session() as s:
+        return [t.id for t in s.query(Transaction).filter_by(name=name).order_by(Transaction.amount.desc())]
+
+
+def _feed(web):
+    return [(t["description"], t["amount"], t["category"]) for t in web.get("/api/finances", headers=as_(ME)).json()["transactions"]]
+
+
+def test_categorize_one_transaction(web, txns):
+    big, small = _tx_ids("Mystery Shop")  # 42.00 and 8.00
+    r = web.post(f"/api/transactions/{big}/category", json={"category": "Household"}, headers=as_(ME)).json()
+    assert r == {"category": "Household", "excluded": False, "manual": "Household"}
+    assert ("Mystery Shop", 42.0, "Household") in _feed(web) and ("Mystery Shop", 8.0, "Uncategorized") in _feed(web)
+    # The merchant still needs a category for its other transaction
+    needs = web.get("/categories?since=3y", headers=as_(ME)).text.split("Find a transaction")[0]
+    assert "Mystery Shop" in needs and "1× · $8.00" in needs and f'data-tx="{small}"' in needs
+    # A merchant rule doesn't override the one set by hand...
+    web.post("/api/rules", json={"pattern": "mystery shop", "category": "Shopping"}, headers=as_(ME))
+    assert ("Mystery Shop", 42.0, "Household") in _feed(web) and ("Mystery Shop", 8.0, "Shopping") in _feed(web)
+    # ...and neither does a re-run of the cleaning (as after a sync)
+    from app.cleaning import reclassify
+
+    with session() as s:
+        reclassify(s)
+        s.commit()
+    assert ("Mystery Shop", 42.0, "Household") in _feed(web)
+    # Back to automatic: follows the rule again
+    r = web.post(f"/api/transactions/{big}/category", json={"category": None}, headers=as_(ME)).json()
+    assert r["manual"] is None and r["category"] == "Shopping"
+
+
+def test_exclude_one_transaction_and_new_category(web, txns):
+    big, small = _tx_ids("Mystery Shop")
+    web.post(f"/api/transactions/{big}/category", json={"category": "exclude"}, headers=as_(ME))
+    assert [x for x in _feed(web) if x[0] == "Mystery Shop"] == [("Mystery Shop", 8.0, "Uncategorized")]
+    r = web.post(f"/api/transactions/{small}/category", json={"category": "Gifts"}, headers=as_(ME)).json()
+    assert r["category"] == "Gifts"
+    assert "data-rename=\"Gifts\"" in web.get("/categories", headers=as_(ME)).text  # new category exists
+
+
+def test_one_off_categories_follow_renames_and_deletes(web, txns):
+    big, _ = _tx_ids("Mystery Shop")
+    web.post(f"/api/transactions/{big}/category", json={"category": "Household"}, headers=as_(ME))
+    web.post("/api/categories/rename", json={"old": "Household", "new": "Home"}, headers=as_(ME))
+    assert ("Mystery Shop", 42.0, "Home") in _feed(web)
+    web.post("/api/categories/delete", json={"name": "Home"}, headers=as_(ME))
+    assert ("Mystery Shop", 42.0, "Uncategorized") in _feed(web)
+    with session() as s:
+        assert s.get(Transaction, big).manual_category is None
+
+
+def test_find_a_transaction(web, txns):
+    def found(q):
+        return web.get(f"/categories?q={q}", headers=as_(ME)).text.split("Find a transaction")[1].split("Change a merchant")[0]
+
+    page = found("mystery")
+    assert page.count("Mystery Shop</b>") == 2 and "Now: Uncategorized" in page
+    page = found("6.50")
+    assert "Blue Bottle</b>" in page and "Mystery Shop</b>" not in page and "Plaid's guess" in page
+    assert "No transactions match" in web.get("/categories?q=zzz", headers=as_(ME)).text
+
+
+def test_one_off_category_validation(web, txns):
+    big, _ = _tx_ids("Mystery Shop")
+    assert web.post("/api/transactions/99999/category", json={"category": "Dining"}, headers=as_(ME)).status_code == 404
+    assert web.post(f"/api/transactions/{big}/category", json={"category": "Uncategorized"},
+                    headers=as_(ME)).status_code == 400
+    assert web.post(f"/api/transactions/{big}/category", json={"category": "Dining"},
+                    headers={"Tailscale-User-Login": ME}).status_code == 403

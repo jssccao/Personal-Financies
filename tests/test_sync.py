@@ -220,3 +220,20 @@ def test_reset_plaid_data_keeps_rules_and_settings(web, fake, plaid, monkeypatch
         assert s.query(PlaidItem).count() == 0 and s.query(Account).count() == 0 and s.query(Transaction).count() == 0
         assert s.query(SyncRun).count() == 0
         assert s.query(CategoryRule).count() == rules and s.get(Setting, "home_value") is not None
+
+
+def test_category_set_by_hand_survives_sync(web, fake, plaid):
+    link(web, ME)
+    st = item_state(fake)
+    cc = st["accounts"][1]["account_id"]
+    st["sync_pages"] = [{"added": [txn("t1", cc, 30.0, "MYSTERY SHOP")]}]
+    do_sync(plaid)
+    with session() as s:
+        t = s.query(Transaction).filter_by(plaid_transaction_id="t1").one()
+        t.manual_category = "Household"
+        s.commit()
+    st["sync_pages"].append({"modified": [txn("t1", cc, 31.5, "MYSTERY SHOP")]})  # the bank revises it
+    do_sync(plaid)
+    with session() as s:
+        t = s.query(Transaction).filter_by(plaid_transaction_id="t1").one()
+        assert (t.amount, t.manual_category, t.category, t.category_source) == (31.5, "Household", "Household", "manual")

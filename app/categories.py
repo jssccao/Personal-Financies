@@ -65,6 +65,8 @@ def rename(session: Session, old: str, new: str) -> dict:
     session.flush()
     for r in session.scalars(select(CategoryRule).where(CategoryRule.category == old_name)):
         r.category = final
+    for t in session.scalars(select(Transaction).where(Transaction.manual_category == old_name)):
+        t.manual_category = final
     _point_map_at(session, old_name, final)
     session.flush()
     changed = cleaning.reclassify(session)
@@ -80,11 +82,28 @@ def delete(session: Session, name: str) -> dict:
     rules = session.scalars(select(CategoryRule).where(CategoryRule.category == old_name)).all()
     for r in rules:
         session.delete(r)
+    for t in session.scalars(select(Transaction).where(Transaction.manual_category == old_name)):
+        t.manual_category = None
     session.delete(cat)
     _point_map_at(session, old_name, None)
     session.flush()
     changed = cleaning.reclassify(session)
     return {"deleted": old_name, "rules_removed": len(rules), "changed": changed}
+
+
+def resolve(session: Session, category: str) -> str:
+    """The stored spelling of a category name; creates it if new. Exclude is allowed."""
+    category = category.strip()
+    if not category or len(category) > 50 or category.lower() == cleaning.UNCATEGORIZED.lower():
+        raise CategoryError("Pick a category (or Exclude).")
+    if category.lower() == cleaning.EXCLUDE.lower():
+        return cleaning.EXCLUDE
+    existing = _find(session, category)
+    if existing is not None:
+        return existing.name
+    session.add(Category(name=category, sort=100))
+    created(session, category)
+    return category
 
 
 def created(session: Session, name: str) -> None:
