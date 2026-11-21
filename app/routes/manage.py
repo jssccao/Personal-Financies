@@ -78,6 +78,25 @@ async def settings_save(
 
 # -- categories ------------------------------------------------------------------------
 
+UNC_RANGES = {"ytd": "Year to date", "30d": "Last 30 days", "3m": "Last 3 months", "12m": "Last 12 months",
+              "3y": "Last 3 years"}
+
+
+def unc_since(key: str, today):  # noqa: ANN001, ANN201
+    """First day included for a 'Needs a category' date range."""
+    from datetime import date, timedelta
+
+    if key == "ytd":
+        return date(today.year, 1, 1)
+    if key == "30d":
+        return today - timedelta(days=29)
+    if key == "3m":
+        return feed.start_date(today, months=2)  # this month and the two before
+    if key == "12m":
+        return feed.start_date(today, months=11)
+    return date(today.year - 3, today.month, 1)
+
+
 @router.get("/categories", response_class=HTMLResponse)
 def categories_page(
     request: Request,
@@ -89,10 +108,17 @@ def categories_page(
 
     cats = [c.name for c in session.scalars(select(Category).order_by(Category.sort, Category.name))]
     rules = session.scalars(select(CategoryRule).order_by(CategoryRule.priority.desc(), CategoryRule.pattern)).all()
+    since_key = request.query_params.get("since", "ytd")
+    if since_key not in UNC_RANGES:
+        since_key = "ytd"
+    unc = cleaning.uncategorized_merchants(session, since=unc_since(since_key, date.today()))
+    unc_all = cleaning.uncategorized_merchants(session) if since_key != "3y" else unc
     return templates.TemplateResponse(request, "categories.html", {
         "user": user, "nonce": request.state.nonce,
         "categories": cats,
-        "uncategorized": cleaning.uncategorized_merchants(session),
+        "uncategorized": unc,
+        "unc_ranges": UNC_RANGES, "since": since_key,
+        "unc_outside": len(unc_all) - len(unc),
         "usage": category_ops.usage(session),
         "labels": {"me": settings.me_name, "husband": settings.husband_name, "joint": "Joint"},
         "merchants": cleaning.top_merchants(session, feed.start_date(date.today(), months=3)),

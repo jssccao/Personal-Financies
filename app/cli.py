@@ -100,12 +100,21 @@ def sync() -> None:
 
 
 @app.command()
-def uncategorized(limit: int = typer.Option(40, help="How many merchants to list.")) -> None:
+def uncategorized(
+    limit: int = typer.Option(40, help="How many merchants to list."),
+    since: str = typer.Option("3y", help="ytd, 30d, 3m, 12m or 3y (default)."),
+) -> None:
     """List merchants that are counted as spending but have no category."""
-    from app.cleaning import uncategorized_merchants
+    from datetime import date
 
+    from app.cleaning import uncategorized_merchants
+    from app.routes.manage import UNC_RANGES, unc_since
+
+    if since not in UNC_RANGES:
+        typer.echo(f"--since must be one of: {', '.join(UNC_RANGES)}")
+        raise typer.Exit(1)
     with _session() as s:
-        rows = uncategorized_merchants(s)
+        rows = uncategorized_merchants(s, since=unc_since(since, date.today()))
     if not rows:
         typer.echo("Everything is categorized.")
         return

@@ -301,14 +301,17 @@ def reclassify(session: Session, since_days: int | None = None) -> int:
     return changed
 
 
-def uncategorized_merchants(session: Session) -> list[dict]:
-    """Merchants with counted spending but no category, biggest first."""
+def uncategorized_merchants(session: Session, since=None) -> list[dict]:  # noqa: ANN001
+    """Merchants with counted spending but no category, biggest first.
+    `since` (a date) limits it to transactions on or after that day."""
     rows: dict[str, dict] = {}
     q = (
         select(Transaction)
         .join(Account)
         .where(Transaction.excluded.is_(False), Transaction.category == UNCATEGORIZED, Account.hidden.is_(False))
     )
+    if since is not None:
+        q = q.where(Transaction.date >= since)
     hidden = hidden_transaction_ids(session)
     for t in session.scalars(q):
         if not is_shown(t, hidden):

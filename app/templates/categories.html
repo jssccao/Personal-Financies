@@ -11,9 +11,16 @@
 {% endmacro %}
 {% block content %}
 <div class="card">
- <h2>Needs a category</h2>
+ <div class="row" style="border:0;padding:0">
+  <h2>Needs a category</h2>
+  <form method="get" action="/categories" id="sinceform" class="actions">
+   <label class="mute" for="since">Showing</label>
+   <select name="since" id="since">{% for k, label in unc_ranges.items() %}<option value="{{ k }}"{% if k == since %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+   <noscript><button class="btn small" type="submit">Show</button></noscript>
+  </form>
+ </div>
  {% if uncategorized %}
- <p class="mute">Pick a category for each merchant. It becomes a rule that applies to all its transactions, now and in future syncs. Tap a merchant to see each transaction: date, card or account, and whose it is.</p>
+ <p class="mute">Pick a category for each merchant. It becomes a rule that applies to all its transactions, on any date, now and in future syncs. Tap a merchant to see each transaction: date, card or account, and whose it is. Counts and totals are for the dates shown.</p>
  {% for m in uncategorized %}
  <div class="row unc" data-pattern="{{ m.key }}">
   <details>
@@ -31,8 +38,9 @@
  </div>
  {% endfor %}
  {% else %}
- <p class="mute">Everything is categorized.</p>
+ <p class="mute">{{ "Nothing needs a category in this period." if unc_outside > 0 else "Everything is categorized." }}</p>
  {% endif %}
+ {% if unc_outside > 0 %}<p class="mute">{{ unc_outside }} more merchant{{ "" if unc_outside == 1 else "s" }} only {{ "has" if unc_outside == 1 else "have" }} transactions outside this period. Choose a longer period to see {{ "it" if unc_outside == 1 else "them" }}.</p>{% endif %}
 </div>
 
 <div class="card">
@@ -78,6 +86,7 @@
 {% endblock %}
 {% block scripts %}
 <script nonce="{{ nonce }}">
+document.getElementById('since').onchange=()=>document.getElementById('sinceform').submit();
 try{const m=sessionStorage.getItem('catResult');if(m){toast(m);sessionStorage.removeItem('catResult')}}catch(e){}
 async function addRule(pattern,category,priority){
  const r=await api('/api/rules',{pattern,category,priority:priority||60});

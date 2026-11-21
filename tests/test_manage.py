@@ -178,3 +178,35 @@ def test_category_edit_validation(web, txns):
                     headers={"Tailscale-User-Login": ME}).status_code == 403
     page = web.get("/categories", headers=h).text
     assert 'data-rename="Dining"' in page and 'data-delcat="Dining"' in page
+
+
+def test_needs_a_category_date_filter(web, migrated):
+    from app.cleaning import reclassify
+
+    today = date.today()
+    with session() as s:
+        item = PlaidItem(plaid_item_id="i2", linked_by="me", institution_name="Bank", access_token_enc="x")
+        cc = Account(plaid_account_id="a2", name="Card", type="credit", owner="me")
+        item.accounts = [cc]
+        s.add(item)
+        s.flush()
+        for i, (name, d) in enumerate([("Recent Shop", today), ("Last Year Shop", date(today.year - 1, 6, 15))]):
+            s.add(Transaction(account_id=cc.id, plaid_transaction_id=f"d{i}", date=d, amount=10.0, name=name, merchant=name))
+        reclassify(s)
+        s.commit()
+
+    def needs(since=None):
+        page = web.get("/categories" + (f"?since={since}" if since else ""), headers=as_(ME)).text
+        return page.split("Change a merchant")[0]
+
+    ytd = needs()  # year to date by default
+    assert "Recent Shop" in ytd and "Last Year Shop" not in ytd
+    assert "1 more merchant only has transactions outside this period" in ytd
+    all3 = needs("3y")
+    assert "Recent Shop" in all3 and "Last Year Shop" in all3 and "outside this period" not in all3
+    assert 'value="3y" selected' in all3
+    assert "Recent Shop" in needs("30d")
+    assert "Recent Shop" in needs("bogus")  # unknown value falls back to year to date
+    # Categorizing from a filtered view applies to all dates
+    web.post("/api/rules", json={"pattern": "last year shop", "category": "Shopping"}, headers=as_(ME))
+    assert "Last Year Shop" not in needs("3y")
