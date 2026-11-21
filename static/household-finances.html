@@ -255,7 +255,7 @@ function render(){
  if(us.length){
   const gm={};us.forEach(t=>{const k=norm(t.desc),o=gm[k]||(gm[k]={d:t.desc,k,n:0,s:0,c:t.cat});o.n++;o.s+=t.amt});
   const rows=Object.values(gm).sort((a,b)=>(a.c==='Uncategorized'?0:1)-(b.c==='Uncategorized'?0:1)||b.s-a.s);
-  const left=us.filter(t=>t.cat==='Uncategorized'),opts=[...new Set([...Object.keys(BUD),...TX.map(t=>t.cat)])].filter(c=>c!=='Uncategorized').sort();
+  const left=us.filter(t=>t.cat==='Uncategorized'),opts=[...new Set([...Object.keys(BUD),...TX.map(t=>t.cat)])].filter(c=>c!=='Uncategorized').sort((a,b)=>a.localeCompare(b,undefined,{sensitivity:'base'}));
   el('fixsum').textContent=left.length?`${left.length} transactions (${fmt(sum(left))}) still need a category. Pick one per merchant and it applies to every matching charge, now and on future imports. Keyword guesses are marked.`:'Everything is categorized. Review the guesses below if you like.';
   el('fixlist').innerHTML=rows.map((r,i)=>`<div class="row"><span>${esc(r.d)} <small>${r.n}× · ${fmt(r.s)}${RULES[r.k]?' · your rule':r.c!=='Uncategorized'?' · guessed':''}</small></span><select data-i="${i}" aria-label="Category for ${esc(r.d)}"><option value="">${r.c==='Uncategorized'?'Choose…':esc(r.c)}</option>${opts.filter(o=>o!==r.c).map(o=>`<option>${esc(o)}</option>`).join('')}<option value="__new">New category…</option></select></div>`).join('');
   document.querySelectorAll('#fixlist select').forEach(s=>s.onchange=()=>{let v=s.value;if(!v)return;if(v==='__new'){v=(prompt('New category name')||'').trim();if(!v)return}RULES[rows[+s.dataset.i].k]=v;try{localStorage.setItem('rules',JSON.stringify(RULES))}catch(e){}render()});
@@ -396,7 +396,7 @@ function renderTrend(tx,R){
 // Transactions list: the period (or all dates), the selected category, a search, a sort
 function renderTx(tx,R){
  const q=el('q').value.trim().toLowerCase(),all=el('alld').checked,sort=el('tsort').value;
- const cats=[...new Set(tx.map(t=>t.cat))].sort();
+ const cats=[...new Set(tx.map(t=>t.cat))].sort((a,b)=>a.localeCompare(b,undefined,{sensitivity:'base'}));
  el('tcat').innerHTML=`<option value="">All categories</option>`+cats.map(c=>`<option value="${esc(c)}"${selCat===c?' selected':''}>${esc(c)}</option>`).join('')+(Object.keys(CAT_SLOT).length&&cats.some(c=>groupOf(c)===OTHER)?`<option value="${OTHER}"${selCat===OTHER?' selected':''}>Other (smaller categories)</option>`:'');
  let list=tx.filter(t=>(all||inR(t,R.from,R.to))&&inSel(t)&&(!q||`${t.desc} ${t.acct} ${t.cat}`.toLowerCase().includes(q)));
  list.sort(sort==='amt'?(a,b)=>b.amt-a.amt:(a,b)=>b.date-a.date||b.amt-a.amt);

@@ -235,7 +235,7 @@ def categories() -> None:
     from app.models import Category
 
     with _session() as s:
-        for c in s.scalars(select(Category).order_by(Category.sort, Category.name)):
+        for c in sorted(s.scalars(select(Category)), key=lambda c: c.name.casefold()):
             typer.echo(c.name)
     typer.echo("Exclude   (special: leaves matching transactions out of spending)")
 

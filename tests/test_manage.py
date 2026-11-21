@@ -308,3 +308,16 @@ def test_set_by_hand_list_and_find_marks(web, txns):
         t = s.get(Transaction, small)
         assert t.manual_category is None and t.manual_set_at is None
     assert f'data-row="{small}"' not in web.get("/categories", headers=as_(ME)).text.split('id="byhand"')[1].split('id="find"')[0]
+
+
+def test_category_menus_are_alphabetical(web, txns):
+    web.post("/api/rules", json={"pattern": "mystery shop", "category": "aardvark care"}, headers=as_(ME))
+    page = web.get("/categories", headers=as_(ME)).text
+    menu = page.split('id="nc"')[1].split("</select>")[0]  # the Rules section's category menu
+    import re
+
+    names = re.findall(r"<option>([^<]+)</option>", menu)
+    assert names == sorted(names, key=str.casefold) and names[0] == "aardvark care"
+    assert 'value="Exclude">Exclude' in menu  # Exclude stays at the end
+    listed = re.findall(r'data-rename="([^"]+)"', page)
+    assert listed == sorted(listed, key=str.casefold)

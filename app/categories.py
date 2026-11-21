@@ -24,7 +24,7 @@ def usage(session: Session) -> list[dict]:
     ).all())
     rules = dict(session.execute(select(CategoryRule.category, func.count()).group_by(CategoryRule.category)).all())
     return [{"name": c.name, "transactions": tx.get(c.name, 0), "rules": rules.get(c.name, 0)}
-            for c in session.scalars(select(Category).order_by(Category.sort, Category.name))]
+            for c in sorted(session.scalars(select(Category)), key=lambda c: c.name.casefold())]
 
 
 def _point_map_at(session: Session, old: str, new: str | None) -> None:

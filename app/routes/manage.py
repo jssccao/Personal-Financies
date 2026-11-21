@@ -106,7 +106,8 @@ def categories_page(
 ) -> HTMLResponse:
     from datetime import date
 
-    cats = [c.name for c in session.scalars(select(Category).order_by(Category.sort, Category.name))]
+    # A-Z (ignoring capitals) in every category menu on the page
+    cats = sorted((c.name for c in session.scalars(select(Category))), key=str.casefold)
     rules = session.scalars(select(CategoryRule).order_by(CategoryRule.priority.desc(), CategoryRule.pattern)).all()
     since_key = request.query_params.get("since", "ytd")
     if since_key not in UNC_RANGES:
